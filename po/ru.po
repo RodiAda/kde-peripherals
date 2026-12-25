@@ -740,3 +740,78 @@ msgstr "Мышь не ответила"
 
 msgid "Settings changed on the mouse and were reloaded, try again"
 msgstr "Настройки изменились на самой мыши и были перечитаны, попробуйте ещё раз"
+
+msgid "Solid color"
+msgstr "Сплошной цвет"
+
+msgid "Spiral band"
+msgstr "Спиральная полоса"
+
+msgid "Color cycle"
+msgstr "Смена цветов"
+
+msgid "Cycle left to right"
+msgstr "Цикл слева направо"
+
+msgid "Cycle up and down"
+msgstr "Цикл вверх-вниз"
+
+msgid "Moving rainbow chevron"
+msgstr "Бегущий радужный шеврон"
+
+msgid "Cycle out and in"
+msgstr "Цикл от центра и обратно"
+
+msgid "Dual cycle out and in"
+msgstr "Двойной цикл от центра"
+
+msgid "Cycle pinwheel"
+msgstr "Вертушка"
+
+msgid "Cycle spiral"
+msgstr "Спираль"
+
+msgid "Dual beacon"
+msgstr "Двойной маяк"
+
+msgid "Rainbow beacon"
+msgstr "Радужный маяк"
+
+msgid "Jellybean raindrops"
+msgstr "Разноцветные капли"
+
+msgid "Pixel rain"
+msgstr "Пиксельный дождь"
+
+msgid "Typing heatmap"
+msgstr "Тепловая карта набора"
+
+msgid "Digital rain"
+msgstr "Цифровой дождь"
+
+msgid "Reactive"
+msgstr "Отклик на нажатие"
+
+msgid "Reactive wide"
+msgstr "Широкий отклик"
+
+msgid "Reactive nexus"
+msgstr "Отклик лучами"
+
+msgid "Splash"
+msgstr "Всплеск"
+
+msgid "Solid splash"
+msgstr "Одноцветный всплеск"
+
+msgid "Per-key colors"
+msgstr "Цвета отдельных клавиш"
+
+msgid "Mixed effects"
+msgstr "Смешанные эффекты"
+
+msgid "Press debounce"
+msgstr "Антидребезг нажатия"
+
+msgid "Release debounce"
+msgstr "Антидребезг отпускания"

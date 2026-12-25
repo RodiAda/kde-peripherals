@@ -1,0 +1,107 @@
+#pragma once
+
+#include <QByteArray>
+#include <QString>
+
+#include <array>
+#include <cstdint>
+#include <optional>
+
+#include "Hidraw.h"
+
+namespace keychron {
+
+constexpr uint16_t VendorId = 0x3434;
+constexpr uint16_t ReceiverId = 0xD028;
+constexpr uint16_t RawUsagePage = 0xFF60;
+constexpr int PayloadSize = 32;
+
+constexpr int EffectSolid = 1;
+constexpr int EffectReactiveSimple = 18;
+constexpr int EffectSplash = 21;
+constexpr int EffectCount = 23;
+constexpr int EffectPerKey = 23;
+constexpr int EffectMixed = 24;
+
+constexpr int RateSteps = 7;
+constexpr int DebounceMax = 50;
+constexpr int IdleMin = 5;
+constexpr int SleepMin = 60;
+
+struct Model {
+    uint16_t product;
+    const char *name;
+};
+
+const Model *findModel(uint16_t product);
+const char *effectName(int effect);
+bool effectHasSpeed(int effect);
+bool effectHasColor(int effect);
+int rateFromDivider(int divider);
+int dividerFromRate(int hz);
+
+struct Lighting {
+    int brightness = 0;
+    int effect = 0;
+    int speed = 0;
+    int hue = 0;
+    int saturation = 0;
+    bool operator==(const Lighting &) const = default;
+};
+
+struct ReportRate {
+    bool separate = false;
+    int usb = 0;
+    int receiver = 0;
+};
+
+struct Debounce {
+    int press = 0;
+    int release = 0;
+};
+
+struct SleepTimes {
+    int idle = 0;
+    int sleep = 0;
+};
+
+struct Slot {
+    uint16_t vendor = 0;
+    uint16_t product = 0;
+    bool connected = false;
+};
+
+class Session
+{
+public:
+    explicit Session(Hidraw &dev)
+        : _dev(dev)
+    {
+    }
+
+    std::optional<std::array<Slot, 3>> receiverSlots();
+    QString firmware();
+    bool hasKeychronRgb();
+    std::optional<Lighting> lighting();
+    bool setBrightness(int value);
+    bool setEffect(int effect);
+    bool setSpeed(int value);
+    bool setColor(int hue, int saturation);
+    bool saveLighting();
+    std::optional<ReportRate> reportRate();
+    bool setReportRate(const ReportRate &rate);
+    std::optional<Debounce> debounce();
+    bool setDebounce(const Debounce &debounce);
+    std::optional<SleepTimes> sleepTimes();
+    bool setSleepTimes(const SleepTimes &times);
+
+private:
+    std::optional<QByteArray> transact(const QByteArray &request, int echo);
+    std::optional<QByteArray> vendorGet(uint8_t command);
+    bool vendorSet(const QByteArray &request);
+    bool setLighting(uint8_t value, const QByteArray &data);
+
+    Hidraw &_dev;
+};
+
+}
