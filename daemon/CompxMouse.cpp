@@ -190,10 +190,12 @@ void CompxMouse::readBattery()
     }
 }
 
-void CompxMouse::readBlock0()
+Codec CompxMouse::codec() const
 {
-    if (const auto b = readEeprom(AddrBlock0, 10))
-        _block0 = *b;
+    if (_model)
+        return _model->codec;
+    const int count = std::clamp<int>(unpair(_block0, 2).value_or(1), 1, MaxStages);
+    return usesUltraDpi(_dpi, count) ? Codec::Paw3950Ultra : Codec::Paw3950;
 }
 
 const CompxMouse::Model *CompxMouse::findModel() const
@@ -279,8 +281,8 @@ void CompxMouse::poll()
         _pushPending = false;
     } else if (now && _pushPending) {
         _pushPending = false;
-        readBlock0();
-        readBattery();
+        if (!readAll())
+            _pushPending = true;
     } else if (now && _sinceBattery.isValid() && _sinceBattery.elapsed() > BatteryIntervalMs) {
         readBattery();
     }
@@ -323,7 +325,7 @@ void CompxMouse::render()
         publish({e});
         return;
     }
-    const Codec codec = _model ? _model->codec : Codec::Paw3950Ultra;
+    const Codec codec = this->codec();
     QJsonArray controls;
 
     const int count = std::clamp<int>(unpair(_block0, 2).value_or(1), 1, MaxStages);
@@ -453,6 +455,18 @@ void CompxMouse::apply(const QString &, const QJsonObject &change)
         render();
         return;
     }
+    const QByteArray shownBlock0 = _block0;
+    const QByteArray shownDpi = _dpi;
+    if (!readAll()) {
+        _error = QStringLiteral("Mouse did not answer");
+        render();
+        return;
+    }
+    if (change.contains(QStringLiteral("dpi")) && (_block0 != shownBlock0 || _dpi != shownDpi)) {
+        _error = QStringLiteral("Settings changed on the mouse and were reloaded, try again");
+        render();
+        return;
+    }
     _error = applyChange(change);
     if (!_error.isEmpty())
         qCWarning(lcPd) << "compx apply:" << _error << QJsonDocument(change).toJson(QJsonDocument::Compact);
@@ -462,7 +476,7 @@ void CompxMouse::apply(const QString &, const QJsonObject &change)
 
 QString CompxMouse::applyChange(const QJsonObject &change)
 {
-    const Codec codec = _model ? _model->codec : Codec::Paw3950Ultra;
+    const Codec codec = this->codec();
     auto failed = [] { return QStringLiteral("Write failed"); };
 
     if (change.contains(QStringLiteral("dpi"))) {

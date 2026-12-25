@@ -34,11 +34,11 @@ private:
                                        const QByteArray &data = {});
     std::optional<QByteArray> readEeprom(uint16_t address, uint8_t length);
     bool writeEeprom(uint16_t address, const QByteArray &data);
+    compx::Codec codec() const;
     void drain();
     void poll();
     bool readAll();
     void readBattery();
-    void readBlock0();
     void handlePush(const QByteArray &report);
     void render();
     void remember();

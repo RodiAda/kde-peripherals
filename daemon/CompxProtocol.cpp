@@ -96,6 +96,15 @@ int decodeDpiX(const uint8_t *stage, Codec codec)
     return dpi;
 }
 
+bool usesUltraDpi(const QByteArray &stages, int count)
+{
+    for (int i = 0; i < count && (i + 1) * 4 <= stages.size(); ++i) {
+        if (uint8_t(stages[i * 4 + 2]) & 0x22)
+            return true;
+    }
+    return false;
+}
+
 int dpiMin(Codec codec)
 {
     return codec == Codec::Paw3395 ? 100 : 50;

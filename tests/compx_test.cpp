@@ -56,6 +56,17 @@ int main()
         const auto e = encodeDpi(dpi, dpi, Codec::Paw3950Ultra);
         check(decodeDpiX(e.data(), Codec::Paw3950Ultra) == dpi, "paw3950ultra roundtrip");
     }
+    const auto stage = [](int dpi, Codec codec) {
+        const auto e = encodeDpi(dpi, dpi, codec);
+        return QByteArray(reinterpret_cast<const char *>(e.data()), 4);
+    };
+    const QByteArray x1 = stage(1200, Codec::Paw3950);
+    check(decodeDpiX(reinterpret_cast<const uint8_t *>(x1.constData()), Codec::Paw3950) == 1200
+              && decodeDpiX(reinterpret_cast<const uint8_t *>(x1.constData()), Codec::Paw3950Ultra) == 240,
+          "1200 dpi with the wrong codec reads as 240");
+    check(!usesUltraDpi(stage(800, Codec::Paw3950) + stage(36000, Codec::Paw3950), 2), "50 dpi steps are not ultra");
+    check(usesUltraDpi(stage(800, Codec::Paw3950Ultra) + stage(26000, Codec::Paw3950Ultra), 2), "ultra stage detected");
+    check(!usesUltraDpi(stage(800, Codec::Paw3950Ultra) + stage(26000, Codec::Paw3950Ultra), 1), "unused stages ignored");
     check(pollingRateFromCode(0x20) == 4000 && pollingRateCode(8000) == 0x40, "polling codes");
     check(unpair(bytes({0x20, 0x35}), 0) == 0x20 && !unpair(bytes({0x20, 0x36}), 0), "pair crc");
     check(pair(1) == bytes({0x01, 0x54}) && pair(0) == bytes({0x00, 0x55}) && pair(0xFB) == bytes({0xFB, 0x5A}), "pair bytes");

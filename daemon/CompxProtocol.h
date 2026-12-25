@@ -36,6 +36,7 @@ std::optional<uint8_t> unpair(const QByteArray &block, int offset);
 
 std::array<uint8_t, 4> encodeDpi(int x, int y, Codec codec);
 int decodeDpiX(const uint8_t *stage, Codec codec);
+bool usesUltraDpi(const QByteArray &stages, int count);
 int dpiMin(Codec codec);
 int dpiMax(Codec codec);
 int dpiStep(Codec codec, int dpi);
