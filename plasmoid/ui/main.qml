@@ -19,6 +19,7 @@ PlasmoidItem {
     property string devicesJson: "[]"
     readonly property string kind: Plasmoid.metaData.pluginId.split(".").pop()
     readonly property bool daemonUp: watcher.registered
+    readonly property bool polling: propertiesWatcher.status === Loader.Error
     readonly property var devices: daemonUp ? parseJson(devicesJson, []).filter(d => d.kind === kind) : []
     property string selectedId: ""
     readonly property var current: devices.find(d => d.id === selectedId) || devices[0] || null
@@ -73,6 +74,8 @@ PlasmoidItem {
         reply.finished.connect(() => {
             if (reply.isError)
                 console.warn("peripherals: Apply", reply.error.message)
+            if (root.polling)
+                root.refresh()
         })
     }
 
@@ -95,15 +98,34 @@ PlasmoidItem {
         }
     }
 
-    DBus.Properties {
-        busType: DBus.BusType.Session
-        service: root.service
-        path: root.objectPath
-        iface: root.service
-        onPropertiesChanged: (interfaceName, changed, invalidated) => {
+    Loader {
+        id: propertiesWatcher
+        Component.onCompleted: setSource("PropertiesWatcher.qml", {
+            service: root.service,
+            path: root.objectPath,
+            iface: root.service
+        })
+    }
+
+    Connections {
+        target: propertiesWatcher.item
+        ignoreUnknownSignals: true
+        function onPropertiesChanged(interfaceName, changed, invalidated) {
             if (interfaceName === root.service && changed.Devices !== undefined)
                 root.devicesJson = root.unwrap(changed.Devices, "[]")
         }
+    }
+
+    Timer {
+        interval: root.expanded ? 500 : 5000
+        repeat: true
+        running: root.polling && root.daemonUp
+        onTriggered: root.refresh()
+    }
+
+    onExpandedChanged: {
+        if (root.polling)
+            root.refresh()
     }
 
     function kindIcon(kind) {
@@ -291,6 +313,8 @@ PlasmoidItem {
         case "Invalid DPI stages": return i18n("Invalid DPI stages")
         case "Invalid button action": return i18n("Invalid button action")
         case "Mouse is asleep": return i18n("Mouse is asleep")
+        case "Mouse did not answer": return i18n("Mouse did not answer")
+        case "Settings changed on the mouse and were reloaded, try again": return i18n("Settings changed on the mouse and were reloaded, try again")
         case "Write failed": return i18n("Write failed")
         case "Invalid value": return i18n("Invalid value")
         case "At least one button must keep the left click": return i18n("At least one button must keep the left click")

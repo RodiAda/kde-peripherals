@@ -734,3 +734,9 @@ msgid ""
 msgstr ""
 "Клавиатура не умеет сообщать свои настройки. Пока вы ничего здесь не "
 "измените, ниже показаны значения по умолчанию."
+
+msgid "Mouse did not answer"
+msgstr "Мышь не ответила"
+
+msgid "Settings changed on the mouse and were reloaded, try again"
+msgstr "Настройки изменились на самой мыши и были перечитаны, попробуйте ещё раз"
