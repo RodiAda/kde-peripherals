@@ -73,3 +73,10 @@ QJsonObject actionButton(const QString &key, const QString &section, const QStri
 {
     return control(QStringLiteral("action"), key, section, label);
 }
+
+QJsonObject link(const QString &key, const QString &section, const QString &label, const QString &url)
+{
+    QJsonObject c = control(QStringLiteral("link"), key, section, label);
+    c[QStringLiteral("url")] = url;
+    return c;
+}

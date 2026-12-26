@@ -287,6 +287,8 @@ PlasmoidItem {
         case "Ripple on key press": return i18n("Ripple on key press")
         case "Background color": return i18n("Background color")
         case "Ripple color": return i18n("Ripple color")
+        case "Firmware with per-key brightness": return i18n("Firmware with per-key brightness")
+        case "With modified firmware these effects fade smoothly instead of switching keys on and off.": return i18n("With modified firmware these effects fade smoothly instead of switching keys on and off.")
         case "Dark background": return i18n("Dark background")
         case "Ripple speed": return i18n("Ripple speed")
         case "Scroll wheel": return i18n("Scroll wheel")
@@ -910,6 +912,7 @@ PlasmoidItem {
                                     case "slider": return sliderComponent
                                     case "color": return colorComponent
                                     case "action": return actionComponent
+                                    case "link": return linkComponent
                                     }
                                     return null
                                 }
@@ -947,6 +950,23 @@ PlasmoidItem {
                                     ColorRow {
                                         control: loader.modelData
                                         onPicked: value => root.applyKey(content.device, loader.modelData.key, value)
+                                    }
+                                }
+                                Component {
+                                    id: linkComponent
+                                    RowLayout {
+                                        PlasmaComponents3.Label {
+                                            Layout.fillWidth: true
+                                            text: root.tr(loader.modelData.label)
+                                            font: Kirigami.Theme.smallFont
+                                            opacity: 0.7
+                                            wrapMode: Text.WordWrap
+                                        }
+                                        PlasmaComponents3.Button {
+                                            text: i18n("Learn more")
+                                            icon.name: "help-about"
+                                            onClicked: Qt.openUrlExternally(loader.modelData.url)
+                                        }
                                     }
                                 }
                                 Component {

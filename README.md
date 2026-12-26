@@ -32,15 +32,15 @@ Devices marked untested show a banner in the widget with a link to report how th
   itself within seconds over the cable; over the receiver it is only read when the keyboard wakes up, to save its
   battery. Stock firmware reports the battery level over Bluetooth only, where Plasma shows it by itself. Key
   mapping and macros are left to Keychron Launcher; reset, bootloader and firmware commands are never sent.
+* **Keychron receiver**: the Ultra-Link 8K passes settings on only with its own firmware 0.1.6 or newer; 0.1.4 has no
+  interface for it and the keyboard does not appear in the widget. Update the receiver in Keychron Launcher.
 * **Keychron ripple and music**: over the cable the daemon draws two animations itself with stock firmware. *Ripple
   on key press* keeps the keyboard lit and sends a coloured ring from every pressed key; for that it asks the
   keyboard which keys are down 125 times a second, keeps only the previous state in memory and stores nothing.
   Music has the same styles as on the RK96. The firmware takes a hue and saturation per key but one brightness for
   the whole keyboard, so music switches keys between a coloured and a dark zone. Nothing is written to the
   keyboard's flash, and the previous effect and per-key colours are put back when the animation ends.
-  With a firmware that honours the brightness of every key, set `perKeyBrightness=true` in the `[keychron-0c50]`
-  group of `~/.config/io.github.rodiada/peripheralsd.conf`: the ripple then glides over a dimmed background and
-  music fades smoothly. Stock firmware would show everything at full brightness with that setting.
+  Everything works with stock firmware; see [per-key brightness](#keychron-per-key-brightness) for smoother effects.
 * **Battery in Power and Battery**: Plasma lists batteries known to UPower, which only reads BlueZ and kernel
   power supplies. For devices whose battery only the daemon knows (MAD R+, Logitech devices without the
   kernel driver) the system service `peripherals-batteryd` creates a virtual HID device through `/dev/uhid`
@@ -81,6 +81,24 @@ Devices marked untested show a banner in the widget with a link to report how th
   diverted to HID++, buttons are not remapped, and high-resolution scrolling is left alone: unless the
   kernel's `hid-logitech-hidpp` driver handles the device, turning it on makes the wheel scroll several
   times faster.
+
+### Keychron per-key brightness
+
+Stock Keychron firmware (checked on V5 Ultra 8K 1.0.1 and 1.0.3) stores a brightness for every key but ignores it
+when drawing, so the ripple and the music visualization can only change colours or switch keys on and off. The fix
+is a small change to the firmware, proposed to Keychron in
+[Keychron/zmk#9](https://github.com/Keychron/zmk/pull/9). With a firmware that contains it, turn on *Firmware with
+per-key brightness* in the widget: the ripple glides over a dimmed background and music fades smoothly. The
+keyboard does not tell which firmware it runs, so the widget cannot detect this; with stock firmware leave the
+switch off.
+
+Modified firmware is at your own risk. These keyboards keep no second copy of the firmware, and the updater is
+part of it: a firmware that does not start may leave the keyboard unusable, and flashing one may affect the
+warranty. An official update removes the change. If you want this in the official firmware, a comment on the pull
+request helps.
+
+[Keychron/zmk#15](https://github.com/Keychron/zmk/pull/15) adds the battery level over the cable and the receiver;
+the widget shows it as soon as the keyboard reports it.
 
 ## Installation
 

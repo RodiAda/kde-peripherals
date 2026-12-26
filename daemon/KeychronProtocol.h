@@ -68,6 +68,11 @@ struct Debounce {
     int release = 0;
 };
 
+struct Battery {
+    int percent = 0;
+    bool charging = false;
+};
+
 struct SleepTimes {
     int idle = 0;
     int sleep = 0;
@@ -109,6 +114,7 @@ public:
     bool setDebounce(const Debounce &debounce);
     std::optional<SleepTimes> sleepTimes();
     bool setSleepTimes(const SleepTimes &times);
+    std::optional<Battery> battery();
     std::optional<QByteArray> matrix();
     int ledCount();
     std::optional<QVector<int>> ledRow(int row);

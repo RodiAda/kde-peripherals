@@ -38,6 +38,7 @@ constexpr uint8_t VendorSleep = 0x0B;
 constexpr uint8_t VendorSetSleep = 0x0C;
 constexpr uint8_t VendorRate = 0x0D;
 constexpr uint8_t VendorSetRate = 0x0E;
+constexpr uint8_t VendorBattery = 0x31;
 constexpr int SeparateRatesProtocol = 3;
 
 constexpr uint8_t RgbLedCount = 0x05;
@@ -316,6 +317,14 @@ std::optional<QByteArray> Session::rgb(const QByteArray &request)
 {
     const auto r = transact(bytes({CmdRgb}) + request, 2);
     return r && at(*r, 2) == 0 ? r : std::nullopt;
+}
+
+std::optional<Battery> Session::battery()
+{
+    const auto r = transact(bytes({CmdVendor, VendorBattery}), 2);
+    if (!r || at(*r, 2) < 1 || at(*r, 2) > 100)
+        return std::nullopt;
+    return Battery{at(*r, 2), at(*r, 3) != 0};
 }
 
 std::optional<QByteArray> Session::matrix()

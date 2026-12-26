@@ -41,4 +41,5 @@ QJsonObject toggle(const QString &key, const QString &section, const QString &la
 QJsonObject slider(const QString &key, const QString &section, const QString &label, int value, int min, int max,
                    int step, const QString &unit = {});
 QJsonObject color(const QString &key, const QString &section, const QString &label, const QString &value);
+QJsonObject link(const QString &key, const QString &section, const QString &label, const QString &url);
 QJsonObject actionButton(const QString &key, const QString &section, const QString &label);

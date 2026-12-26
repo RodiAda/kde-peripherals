@@ -16,6 +16,7 @@ namespace {
 
 constexpr int PollIntervalMs = 3000;
 constexpr int SaveDelayMs = 1500;
+constexpr qint64 BatteryIntervalMs = 60000;
 constexpr int MaxFailures = 5;
 constexpr int KeyScanMs = 8;
 constexpr int RippleFrameMs = 25;
@@ -23,6 +24,7 @@ constexpr int MusicFrameMs = 40;
 constexpr int EffectSwitchMs = 40;
 constexpr int TypeSolid = 0;
 constexpr float IdleGlow = 0.08f;
+const QString FirmwareHelpUrl = QStringLiteral("https://github.com/RodiAda/kde-peripherals#keychron-per-key-brightness");
 constexpr int StyleByEffect = 3;
 constexpr int StylePulse = 2;
 
@@ -144,6 +146,11 @@ void KeychronKeyboard::poll()
             _lighting.brightness = lighting->brightness;
         }
     }
+    if (_loaded && _battery && _sinceBattery.elapsed() > BatteryIntervalMs) {
+        if (const auto battery = _session.battery())
+            _battery = battery;
+        _sinceBattery.start();
+    }
     if (answered) {
         _failures = 0;
     } else if (++_failures >= MaxFailures) {
@@ -170,6 +177,8 @@ bool KeychronKeyboard::readAll()
     _rate = _session.reportRate();
     _debounce = _session.debounce();
     _sleep = _session.sleepTimes();
+    _battery = _session.battery();
+    _sinceBattery.start();
     if (_wanted != Animation::None && !startAnimation())
         _wanted = Animation::None;
     return true;
@@ -201,6 +210,11 @@ void KeychronKeyboard::render()
     e[QStringLiteral("transport")] = viaReceiver() ? QStringLiteral("dongle") : QStringLiteral("usb");
     e[QStringLiteral("online")] = _online;
     e[QStringLiteral("untested")] = true;
+    if (_battery) {
+        e[QStringLiteral("battery")] = _battery->percent;
+        e[QStringLiteral("charging")] = _battery->charging;
+        e[QStringLiteral("bridgeBattery")] = true;
+    }
     if (!_firmware.isEmpty())
         e[QStringLiteral("firmware")] = _firmware;
     if (!_error.isEmpty())
@@ -413,6 +427,7 @@ void KeychronKeyboard::saveAnimation()
     s.setValue(QStringLiteral("rippleBackground"), _rippleStyle.background.name());
     s.setValue(QStringLiteral("rippleColor"), _rippleStyle.color.name());
     s.setValue(QStringLiteral("rippleRainbow"), _rippleStyle.rainbow);
+    s.setValue(QStringLiteral("perKeyBrightness"), _rippleStyle.shaded);
     s.setValue(QStringLiteral("rippleDark"), _rippleStyle.dark);
     s.setValue(QStringLiteral("rippleSpeed"), _rippleStyle.speed);
     s.setValue(QStringLiteral("musicStyle"), _musicStyle);
@@ -704,6 +719,9 @@ QString KeychronKeyboard::applyAnimation(QJsonObject &change)
     if (const auto v = take("rippleRainbow"))
         _rippleStyle.rainbow = v->toBool();
     const bool wasDark = _rippleStyle.dark;
+    const bool wasShaded = _rippleStyle.shaded;
+    if (const auto v = take("perKeyBrightness"))
+        _rippleStyle.shaded = v->toBool();
     if (const auto v = take("rippleDark"))
         _rippleStyle.dark = v->toBool();
     if (const auto v = take("rippleSpeed"))
@@ -724,12 +742,15 @@ QString KeychronKeyboard::applyAnimation(QJsonObject &change)
     if (!touched)
         return {};
     QString error;
-    const bool backgroundChanged = _rippleStyle.dark != wasDark && _running == Animation::Ripple;
+    const bool backgroundChanged = (_rippleStyle.dark != wasDark && _running == Animation::Ripple)
+        || (_rippleStyle.shaded != wasShaded && _running != Animation::None);
     if (next != _wanted || backgroundChanged) {
         std::swap(_wanted, next);
         const bool dark = std::exchange(_rippleStyle.dark, wasDark);
+        const bool shaded = std::exchange(_rippleStyle.shaded, wasShaded);
         stopAnimation();
         _rippleStyle.dark = dark;
+        _rippleStyle.shaded = shaded;
         if (_wanted != Animation::None && !startAnimation()) {
             _wanted = Animation::None;
             error = QStringLiteral("Write failed");
@@ -756,6 +777,15 @@ void KeychronKeyboard::renderAnimation(QJsonArray &controls) const
         controls.append(slider(QStringLiteral("rippleSpeed"), lightingTab, QStringLiteral("Ripple speed"), _rippleStyle.speed, 0, 100, 1,
                                QStringLiteral("%")));
     }
+    const auto brightnessControls = [&](const QString &tab) {
+        QJsonObject c = toggle(QStringLiteral("perKeyBrightness"), tab, QStringLiteral("Firmware with per-key brightness"), _rippleStyle.shaded);
+        controls.append(c);
+        if (!_rippleStyle.shaded)
+            controls.append(link(QStringLiteral("firmwareHelp"), tab,
+                                 QStringLiteral("With modified firmware these effects fade smoothly instead of switching keys on and off."), FirmwareHelpUrl));
+    };
+    if (_running == Animation::Ripple)
+        brightnessControls(lightingTab);
     const bool music = _running == Animation::Music;
     controls.append(toggle(QStringLiteral("music"), musicTab, QStringLiteral("Music visualization"), music));
     if (!music)
@@ -768,4 +798,5 @@ void KeychronKeyboard::renderAnimation(QJsonArray &controls) const
     if (_musicStyle >= StylePulse)
         controls.append(toggle(QStringLiteral("musicTempo"), musicTab, QStringLiteral("Tempo follows the music"), _musicTempo));
     controls.append(toggle(QStringLiteral("musicInvert"), musicTab, QStringLiteral("Dim to the music"), _musicInvert));
+    brightnessControls(musicTab);
 }

@@ -70,6 +70,8 @@ private:
     std::optional<keychron::ReportRate> _rate;
     std::optional<keychron::Debounce> _debounce;
     std::optional<keychron::SleepTimes> _sleep;
+    std::optional<keychron::Battery> _battery;
+    QElapsedTimer _sinceBattery;
 
     Animation _wanted = Animation::None;
     Animation _running = Animation::None;

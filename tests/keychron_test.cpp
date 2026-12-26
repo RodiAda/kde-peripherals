@@ -47,6 +47,7 @@ struct Emulator {
     int press = 5, release = 5;
     int idle = 600, sleep = 7200;
     int protocol = 3;
+    int battery = 0;
     int keyType = 2;
     int flashWrites = 0;
     QByteArray colors = QByteArray(97 * 3, '\x2B');
@@ -228,6 +229,10 @@ struct Emulator {
     {
         const auto u = [&d](int i) { return int(uint8_t(d[i])); };
         switch (u(1)) {
+        case 0x31:
+            d[2] = char(battery);
+            d[3] = battery ? 1 : 0;
+            break;
         case 0x01:
             d[2] = 0;
             d[3] = char(protocol);
@@ -357,6 +362,7 @@ static void testCable()
         check(control(state, "color").isEmpty(), "cable: no color for a rainbow effect");
         check(control(state, "pollingRate").value(QStringLiteral("value")).toInt() == 1000, "cable: usb rate shown");
         check(control(state, "sleep").value(QStringLiteral("value")).toInt() == 7200, "cable: sleep time");
+        check(!entry.contains(QStringLiteral("battery")), "cable: stock firmware reports no battery");
 
         k.apply({}, {{QStringLiteral("effect"), 1}, {QStringLiteral("brightness"), 100}, {QStringLiteral("color"), QStringLiteral("#00ff00")}});
         check(e.effect == 1 && e.brightness == 254 && e.hue == 85 && e.saturation == 255, "cable: lighting written");
@@ -390,8 +396,10 @@ static void testReceiver()
     QJsonArray state;
     KeychronKeyboard k(nodeInfo(e, ReceiverId));
     QObject::connect(&k, &Device::entriesChanged, [&state](const QJsonArray &s) { state = s; });
+    e.battery = 73;
     k.start();
     check(!state.isEmpty() && state[0].toObject().value(QStringLiteral("transport")) == QLatin1String("dongle"), "receiver: keyboard found");
+    check(state[0].toObject().value(QStringLiteral("battery")).toInt() == 73, "receiver: battery shown when the firmware reports it");
     check(control(state, "pollingRate").value(QStringLiteral("value")).toInt() == 8000, "receiver: receiver rate shown");
     k.apply({}, {{QStringLiteral("pollingRate"), 2000}});
     check(e.usbDivider == 3 && e.receiverDivider == 2, "receiver: only the receiver rate changes");
@@ -508,6 +516,11 @@ static void testRipple()
         check(e.brightness == 102, "ripple: brightness still works");
         wait(1500);
         check(e.colors == calm, "ripple: returns to the background while the key is held");
+        check(!control(state, "firmwareHelp").isEmpty(), "ripple: firmware hint with stock firmware");
+        k.apply({}, {{QStringLiteral("perKeyBrightness"), true}});
+        check(uint8_t(e.colors[2]) < 60 && e.effect == EffectPerKey && control(state, "firmwareHelp").isEmpty(), "ripple: shaded with modified firmware");
+        k.apply({}, {{QStringLiteral("perKeyBrightness"), false}});
+        check(uint8_t(e.colors[2]) == 255, "ripple: back to stock drawing");
         k.apply({}, {{QStringLiteral("rippleDark"), true}});
         check(e.effect == EffectMixed && e.zones.count('\1') == 97, "ripple: dark background");
         wait(60);

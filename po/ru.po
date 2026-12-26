@@ -830,3 +830,12 @@ msgstr "Скорость ряби"
 
 msgid "Dark background"
 msgstr "Чёрный фон"
+
+msgid "Firmware with per-key brightness"
+msgstr "Прошивка с яркостью клавиш"
+
+msgid "With modified firmware these effects fade smoothly instead of switching keys on and off."
+msgstr "С изменённой прошивкой эти эффекты плавно гаснут, а не просто включают и выключают клавиши."
+
+msgid "Learn more"
+msgstr "Подробнее"
