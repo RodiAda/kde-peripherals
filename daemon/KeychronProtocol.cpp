@@ -41,6 +41,7 @@ constexpr uint8_t VendorSetRate = 0x0E;
 constexpr uint8_t VendorBattery = 0x31;
 constexpr int SeparateRatesProtocol = 3;
 
+constexpr uint8_t RgbSave = 0x02;
 constexpr uint8_t RgbLedCount = 0x05;
 constexpr uint8_t RgbLedIndex = 0x06;
 constexpr uint8_t RgbGetType = 0x07;
@@ -124,17 +125,19 @@ const char *effectName(int effect)
         return "Mixed effects";
     if (effect == EffectRipple)
         return "Ripple";
+    if (effect == EffectKeyRipple)
+        return "Ripple in key colors";
     return effect >= 0 && effect < EffectCount ? Effects[effect] : "Custom";
 }
 
 bool effectHasSpeed(int effect)
 {
-    return (effect > EffectSolid && effect < EffectCount) || effect == EffectRipple;
+    return (effect > EffectSolid && effect < EffectCount) || effect == EffectRipple || effect == EffectKeyRipple;
 }
 
 bool effectHasColor(int effect)
 {
-    return effect == EffectRipple || (effect >= EffectSolid && effect <= 3)
+    return effect == EffectRipple || effect == EffectKeyRipple || (effect >= EffectSolid && effect <= 3)
         || (effect >= EffectReactiveSimple && effect < EffectCount && effect != EffectSplash);
 }
 
@@ -245,7 +248,7 @@ bool Session::setBrightness(int value)
 
 bool Session::setEffect(int effect)
 {
-    return setLighting(RgbEffect, bytes({std::clamp(effect, 0, EffectRipple)}));
+    return setLighting(RgbEffect, bytes({std::clamp(effect, 0, EffectKeyRipple)}));
 }
 
 std::optional<int> Session::effect()
@@ -367,13 +370,10 @@ std::optional<Canvas> Session::canvas(int leds)
     if (!type)
         return std::nullopt;
     canvas.type = at(*type, 3);
-    for (int i = 0; i < leds; i += ColorsPerReport) {
-        const int n = std::min(ColorsPerReport, leds - i);
-        const auto r = rgb(bytes({RgbGetColors, i, n}));
-        if (!r)
-            return std::nullopt;
-        canvas.colors += r->mid(3, n * 3);
-    }
+    const auto colors = keyColors(leds);
+    if (!colors)
+        return std::nullopt;
+    canvas.colors = *colors;
     for (int i = 0; i < leds; i += ZonesPerReport) {
         const int n = std::min(ZonesPerReport, leds - i);
         const auto r = rgb(bytes({RgbGetZones, i, n}));
@@ -399,6 +399,24 @@ bool Session::setCanvas(const Canvas &canvas)
     for (int zone = 0; zone < Zones; ++zone)
         ok = setZoneEffects(zone, canvas.effects[size_t(zone)]) && ok;
     return ok;
+}
+
+std::optional<QByteArray> Session::keyColors(int leds)
+{
+    QByteArray colors;
+    for (int i = 0; i < leds; i += ColorsPerReport) {
+        const int n = std::min(ColorsPerReport, leds - i);
+        const auto r = rgb(bytes({RgbGetColors, i, n}));
+        if (!r)
+            return std::nullopt;
+        colors += r->mid(3, n * 3);
+    }
+    return colors;
+}
+
+bool Session::saveKeyColors()
+{
+    return rgb(bytes({RgbSave})).has_value();
 }
 
 bool Session::setKeyType(int type)

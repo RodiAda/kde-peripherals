@@ -845,3 +845,12 @@ msgstr "Рябь"
 
 msgid "This firmware does not have this effect"
 msgstr "В этой прошивке нет такого эффекта"
+
+msgid "Ripple in key colors"
+msgstr "Рябь в цветах клавиш"
+
+msgid "Different ring colors"
+msgstr "Разные цвета колец"
+
+msgid "Ring color"
+msgstr "Цвет колец"

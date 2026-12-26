@@ -620,6 +620,19 @@ static void testBuiltInRipple()
     k.apply({}, {{QStringLiteral("effect"), EffectRipple}, {QStringLiteral("color"), QStringLiteral("#0000ff")}});
     check(e.effect == EffectRipple && e.hue == 171 && !control(state, "speed").isEmpty() && !control(state, "color").isEmpty(),
           "built-in ripple: selected with color and speed");
+    check(control(state, "ringsVaried").isEmpty(), "built-in ripple: no ring color for the plain ripple");
+    k.apply({}, {{QStringLiteral("effect"), EffectKeyRipple}});
+    check(e.effect == EffectRipple, "key ripple: older modified firmware keeps the previous effect");
+    e.lastEffect = EffectKeyRipple;
+    k.apply({}, {{QStringLiteral("effect"), EffectKeyRipple}});
+    check(e.effect == EffectKeyRipple && !control(state, "ringsVaried").isEmpty(), "key ripple: selected");
+    k.apply({}, {{QStringLiteral("ringsVaried"), true}});
+    check(uint8_t(e.colors[0]) == 0 && uint8_t(e.colors[3]) == 97 && control(state, "ringsVaried").value(QStringLiteral("value")).toBool(), "key ripple: different colors");
+    k.apply({}, {{QStringLiteral("ringColor"), QStringLiteral("#00ff00")}});
+    check(uint8_t(e.colors[0]) == 85 && uint8_t(e.colors[96 * 3]) == 85 && !control(state, "ringColor").isEmpty(), "key ripple: one color");
+    check(e.flashWrites == 0, "key ripple: not saved at once");
+    wait(1700);
+    check(e.flashWrites == 1 && e.saves >= 1, "key ripple: saved once");
 }
 
 int main(int argc, char **argv)

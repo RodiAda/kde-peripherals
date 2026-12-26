@@ -54,6 +54,8 @@ private:
     bool sendZones(const QVector<bool> &lit);
     void sendLevel(float level);
     bool restoreLighting();
+    void readRingColors();
+    QString applyRingColors(const QJsonObject &change);
     void renderAnimation(QJsonArray &controls) const;
 
     Hidraw _dev;
@@ -64,6 +66,9 @@ private:
     bool _online = false;
     bool _loaded = false;
     bool _savePending = false;
+    bool _saveKeyColors = false;
+    bool _ringsVaried = true;
+    QColor _ringColor = QColor(255, 72, 0);
     int _failures = 0;
     QString _firmware;
     QString _error;

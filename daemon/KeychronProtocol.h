@@ -24,6 +24,7 @@ constexpr int EffectCount = 23;
 constexpr int EffectPerKey = 23;
 constexpr int EffectMixed = 24;
 constexpr int EffectRipple = 25;
+constexpr int EffectKeyRipple = 26;
 constexpr int EffectIndicator = 0x3F;
 
 constexpr int RateSteps = 7;
@@ -125,7 +126,9 @@ public:
     std::optional<Canvas> canvas(int leds);
     bool setCanvas(const Canvas &canvas);
     bool setKeyType(int type);
+    std::optional<QByteArray> keyColors(int leds);
     bool setKeyColors(int first, const QByteArray &hsv);
+    bool saveKeyColors();
     bool setKeyZones(int first, const QByteArray &zones);
     bool setZoneEffects(int zone, const QByteArray &entries);
 

@@ -172,8 +172,12 @@ bool KeychronKeyboard::followLighting()
         return true;
     _recheckLighting = false;
     if (_running == Animation::None) {
-        if (!_savePending)
+        if (!_savePending) {
+            const bool entered = lighting->effect == EffectKeyRipple && _lighting.effect != EffectKeyRipple;
             _lighting = *lighting;
+            if (entered)
+                readRingColors();
+        }
     } else if (lighting->effect != 0 && lighting->effect != animationEffect()) {
         _wanted = Animation::None;
         stopAnimation(false);
@@ -200,6 +204,8 @@ bool KeychronKeyboard::readAll()
     _sleep = _session.sleepTimes();
     _battery = _session.battery();
     _sinceBattery.start();
+    if (_lighting.effect == EffectKeyRipple)
+        readRingColors();
     if (_wanted != Animation::None && !_recheckLighting)
         startAnimation();
     return true;
@@ -210,7 +216,8 @@ void KeychronKeyboard::saveNow()
     if (!_savePending || _running != Animation::None)
         return;
     _savePending = false;
-    if (!_session.saveLighting()) {
+    const bool colorsSaved = !std::exchange(_saveKeyColors, false) || _session.saveKeyColors();
+    if (!_session.saveLighting() || !colorsSaved) {
         qCWarning(lcPd) << "keychron: saving the lighting failed";
         _error = QStringLiteral("Write failed");
         render();
@@ -251,8 +258,9 @@ void KeychronKeyboard::render()
     if (_keychronRgb) {
         effects.append(option(EffectPerKey, QString::fromLatin1(effectName(EffectPerKey))));
         effects.append(option(EffectMixed, QString::fromLatin1(effectName(EffectMixed))));
-        if (_rippleStyle.shaded || _lighting.effect == EffectRipple)
-            effects.append(option(EffectRipple, QString::fromLatin1(effectName(EffectRipple))));
+        if (_rippleStyle.shaded || _lighting.effect == EffectRipple || _lighting.effect == EffectKeyRipple)
+            for (int e : {EffectRipple, EffectKeyRipple})
+                effects.append(option(e, QString::fromLatin1(effectName(e))));
     }
     if (_lighting.effect >= effects.size())
         effects.append(option(_lighting.effect, QStringLiteral("Custom")));
@@ -270,6 +278,11 @@ void KeychronKeyboard::render()
     if (!ripple && effectHasColor(_lighting.effect))
         controls.append(color(QStringLiteral("color"), QStringLiteral("lighting"), QStringLiteral("Color"),
                               QColor::fromHsvF(float(_lighting.hue) / 256.0f, float(_lighting.saturation) / 255.0f, 1.0f).name()));
+    if (!ripple && _lighting.effect == EffectKeyRipple) {
+        controls.append(toggle(QStringLiteral("ringsVaried"), QStringLiteral("lighting"), QStringLiteral("Different ring colors"), _ringsVaried));
+        if (!_ringsVaried)
+            controls.append(color(QStringLiteral("ringColor"), QStringLiteral("lighting"), QStringLiteral("Ring color"), _ringColor.name()));
+    }
     if (_keychronRgb)
         renderAnimation(controls);
     if (_rate) {
@@ -330,15 +343,17 @@ QString KeychronKeyboard::applyChange(const QJsonObject &change)
     };
 
     if (const auto v = number("effect")) {
-        if (*v < 0 || *v > (!_keychronRgb ? EffectCount - 1 : _rippleStyle.shaded ? EffectRipple : EffectMixed))
+        if (*v < 0 || *v > (!_keychronRgb ? EffectCount - 1 : _rippleStyle.shaded ? EffectKeyRipple : EffectMixed))
             return QStringLiteral("Invalid value");
         if (_running == Animation::None && !_session.setEffect(*v))
             return failed;
-        if (_running == Animation::None && *v == EffectRipple && _session.effect() != EffectRipple) {
+        if (_running == Animation::None && *v > EffectMixed && _session.effect() != *v) {
             _session.setEffect(_lighting.effect);
             return QStringLiteral("This firmware does not have this effect");
         }
         _lighting.effect = *v;
+        if (*v == EffectKeyRipple)
+            readRingColors();
         lightingChanged();
     }
     if (const auto v = number("brightness")) {
@@ -365,6 +380,13 @@ QString KeychronKeyboard::applyChange(const QJsonObject &change)
             return failed;
         _lighting.hue = hue;
         _lighting.saturation = saturation;
+        lightingChanged();
+    }
+    if (change.contains(QStringLiteral("ringsVaried")) || change.contains(QStringLiteral("ringColor"))) {
+        const QString error = applyRingColors(change);
+        if (!error.isEmpty())
+            return error;
+        _saveKeyColors = true;
         lightingChanged();
     }
     if (const auto v = number("pollingRate"); v && _rate) {
@@ -510,6 +532,47 @@ bool KeychronKeyboard::restoreLighting()
     ok = _session.setSpeed(_lighting.speed) && ok;
     ok = _session.setColor(_lighting.hue, _lighting.saturation) && ok;
     return _session.setBrightness(_lighting.brightness) && ok;
+}
+
+void KeychronKeyboard::readRingColors()
+{
+    const auto colors = _session.keyColors(_session.ledCount());
+    if (!colors || colors->size() < 3)
+        return;
+    _ringsVaried = false;
+    for (int i = 3; i + 1 < colors->size(); i += 3)
+        _ringsVaried = _ringsVaried || colors->at(i) != colors->at(0) || colors->at(i + 1) != colors->at(1);
+    if (!_ringsVaried)
+        _ringColor = QColor::fromHsvF(float(uint8_t(colors->at(0))) / 256.0f, float(uint8_t(colors->at(1))) / 255.0f, 1.0f);
+}
+
+QString KeychronKeyboard::applyRingColors(const QJsonObject &change)
+{
+    constexpr int HueStep = 97;
+    if (_running != Animation::None)
+        return QStringLiteral("Invalid value");
+    QColor ring = _ringColor;
+    bool varied = false;
+    if (const QJsonValue v = change.value(QStringLiteral("ringsVaried")); v.isBool())
+        varied = v.toBool();
+    if (change.contains(QStringLiteral("ringColor"))) {
+        ring = QColor(change.value(QStringLiteral("ringColor")).toString());
+        if (!ring.isValid())
+            return QStringLiteral("Invalid value");
+    }
+    const int leds = _session.ledCount();
+    const KeyColor single = toKeyColor(ring.redF(), ring.greenF(), ring.blueF());
+    QByteArray hsv;
+    for (int i = 0; i < leds; ++i) {
+        hsv.append(char(varied ? (i * HueStep) & 0xFF : single.hue));
+        hsv.append(char(varied ? 255 : single.saturation));
+        hsv.append(char(255));
+    }
+    if (leds <= 0 || !_session.setKeyColors(0, hsv))
+        return QStringLiteral("Write failed");
+    _ringColor = ring;
+    _ringsVaried = varied;
+    return {};
 }
 
 bool KeychronKeyboard::loadLayout()
