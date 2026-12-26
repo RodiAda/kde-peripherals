@@ -433,7 +433,23 @@ PlasmoidItem {
             }
             model: JSON.parse(labels)
             onModelChanged: sync()
-            Component.onCompleted: sync()
+            Component.onCompleted: {
+                sync()
+                popup.width = Qt.binding(() => Math.max(width, Math.min(widest.width + Kirigami.Units.gridUnit * 3, choiceRow.width)))
+                popup.x = Qt.binding(() => width - popup.width)
+                popup.contentItem.boundsBehavior = Flickable.StopAtBounds
+            }
+            TextMetrics {
+                id: widest
+                font: choiceBox.font
+                text: choiceBox.model.reduce((a, b) => a.length >= b.length ? a : b, "")
+            }
+            Connections {
+                target: choiceBox.popup
+                function onOpened() {
+                    choiceBox.popup.contentItem.positionViewAtIndex(choiceBox.currentIndex, ListView.Center)
+                }
+            }
             onActivated: index => {
                 choiceRow.pendingValue = choiceRow.control.options[index].value
                 choiceRow.hasPending = true
