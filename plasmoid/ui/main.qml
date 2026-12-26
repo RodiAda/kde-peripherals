@@ -425,16 +425,27 @@ PlasmoidItem {
             wrapMode: Text.WordWrap
         }
         PlasmaComponents3.ComboBox {
+            id: choiceBox
             Layout.preferredWidth: Kirigami.Units.gridUnit * 9
-            model: choiceRow.control.options.map(o => root.optionText(choiceRow.control, o))
-            currentIndex: choiceRow.control.options.findIndex(o => o.value === choiceRow.shown)
+            readonly property string labels: JSON.stringify(choiceRow.control.options.map(o => root.optionText(choiceRow.control, o)))
+            function sync() {
+                currentIndex = choiceRow.control.options.findIndex(o => o.value === choiceRow.shown)
+            }
+            model: JSON.parse(labels)
+            onModelChanged: sync()
+            Component.onCompleted: sync()
             onActivated: index => {
-                const v = choiceRow.control.options[index].value
-                choiceRow.pendingValue = v
+                choiceRow.pendingValue = choiceRow.control.options[index].value
                 choiceRow.hasPending = true
                 choiceHold.restart()
-                choiceRow.chosen(v)
+                choiceCommit.restart()
             }
+        }
+        onShownChanged: choiceBox.sync()
+        Timer {
+            id: choiceCommit
+            interval: 150
+            onTriggered: choiceRow.chosen(choiceRow.pendingValue)
         }
         Timer {
             id: choiceHold
@@ -447,6 +458,7 @@ PlasmoidItem {
         id: sliderRow
         property var control
         signal moved(int value)
+        onControlChanged: slider.sync()
         Layout.fillWidth: true
         spacing: 0
         RowLayout {
@@ -466,12 +478,25 @@ PlasmoidItem {
             readonly property int step: sliderRow.control.step || 1
             from: sliderRow.control.min
             to: sliderRow.control.max
-            value: sliderRow.control.value
+            function sync() {
+                if (!pressed && !sliderCommit.running && !sliderHold.running)
+                    value = sliderRow.control.value
+            }
+            Component.onCompleted: sync()
+            onPressedChanged: sync()
             onMoved: sliderCommit.restart()
             Timer {
                 id: sliderCommit
                 interval: 400
-                onTriggered: sliderRow.moved(Math.round(slider.value / slider.step) * slider.step)
+                onTriggered: {
+                    sliderHold.restart()
+                    sliderRow.moved(Math.round(slider.value / slider.step) * slider.step)
+                }
+            }
+            Timer {
+                id: sliderHold
+                interval: 1500
+                onTriggered: slider.sync()
             }
         }
     }
@@ -512,6 +537,8 @@ PlasmoidItem {
         property var stages: control.stages.slice()
         property int active: control.active
         onControlChanged: {
+            if (dpiCommit.running)
+                return
             stages = control.stages.slice()
             active = control.active
         }
@@ -782,14 +809,53 @@ PlasmoidItem {
                         required property string modelData
                         Layout.fillWidth: true
                         spacing: Kirigami.Units.smallSpacing
+                        readonly property var controls: content.controls.filter(c => (c.section || "other") === modelData)
+                        function syncRows() {
+                            for (let i = rows.count - 1; i >= 0; --i) {
+                                const row = rows.get(i)
+                                if (!controls.some(c => c.key === row.key && c.type === row.type))
+                                    rows.remove(i)
+                            }
+                            controls.forEach((c, i) => {
+                                for (let k = i; k < rows.count; ++k) {
+                                    if (rows.get(k).key === c.key) {
+                                        if (k !== i)
+                                            rows.move(k, i, 1)
+                                        return
+                                    }
+                                }
+                                rows.insert(i, { key: c.key, type: c.type })
+                            })
+                        }
+                        onControlsChanged: syncRows()
+                        Component.onCompleted: syncRows()
+                        ListModel {
+                            id: rows
+                        }
                         Repeater {
-                            model: content.controls.filter(c => (c.section || "other") === sectionBlock.modelData)
+                            model: rows
                             delegate: Loader {
                                 id: loader
-                                required property var modelData
+                                required property string key
+                                required property string type
+                                property string controlJson: ""
+                                readonly property var modelData: controlJson.length > 0 ? JSON.parse(controlJson) : ({})
+                                function syncControl() {
+                                    const found = sectionBlock.controls.find(c => c.key === key && c.type === type)
+                                    if (found)
+                                        controlJson = JSON.stringify(found)
+                                }
+                                Connections {
+                                    target: sectionBlock
+                                    function onControlsChanged() {
+                                        loader.syncControl()
+                                    }
+                                }
+                                Component.onCompleted: syncControl()
+                                active: controlJson.length > 0
                                 Layout.fillWidth: true
                                 sourceComponent: {
-                                    switch (modelData.type) {
+                                    switch (type) {
                                     case "dpi": return dpiComponent
                                     case "choice": return choiceComponent
                                     case "toggle": return toggleComponent
