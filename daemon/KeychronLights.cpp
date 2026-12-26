@@ -15,6 +15,9 @@ constexpr float RingDecay = 1.1f;
 constexpr float FlashLife = 0.6f;
 constexpr int MaxRings = 8;
 constexpr float DarkRingLevel = 0.55f;
+constexpr float CalmLevel = 0.42f;
+constexpr float FlashDecay = 0.3f;
+constexpr float Gamma = 2.2f;
 constexpr float GoldenAngle = 0.618034f;
 
 struct Point {
@@ -91,6 +94,13 @@ KeyColor toKeyColor(float r, float g, float b)
     return {uint8_t(int(std::lround(hue * 256.0f)) & 0xFF), uint8_t(std::lround(span / high * 255.0f))};
 }
 
+KeyColor toShadedColor(float r, float g, float b)
+{
+    KeyColor color = toKeyColor(r, g, b);
+    color.value = uint8_t(std::lround(std::clamp(std::max({r, g, b}), 0.0f, 1.0f) * 255.0f));
+    return color;
+}
+
 QVector<LedPosition> ledPositions(uint16_t product, const QVector<QVector<int>> &matrix, int leds)
 {
     QVector<LedPosition> result(leds);
@@ -132,6 +142,8 @@ void RippleField::advance(float seconds, const RippleStyle &style)
 
 RippleField::Frame RippleField::render(const QVector<LedPosition> &leds, const RippleStyle &style) const
 {
+    if (style.shaded)
+        return renderShaded(leds, style);
     const float base[3] = {style.background.redF(), style.background.greenF(), style.background.blueF()};
     Frame result;
     for (const LedPosition &led : leds) {
@@ -158,6 +170,48 @@ RippleField::Frame RippleField::render(const QVector<LedPosition> &leds, const R
         }
         result.colors.append(toKeyColor(rgb[0], rgb[1], rgb[2]));
         result.lit.append(level >= DarkRingLevel);
+    }
+    return result;
+}
+
+RippleField::Frame RippleField::renderShaded(const QVector<LedPosition> &leds, const RippleStyle &style) const
+{
+    const float calm = style.dark ? 0.0f : CalmLevel;
+    const float base[3] = {style.background.redF() * calm, style.background.greenF() * calm, style.background.blueF() * calm};
+    Frame result;
+    result.lit.fill(true, leds.size());
+    for (const LedPosition &led : leds) {
+        float level = 0.0f, white = 0.0f;
+        const Ring *strongest = nullptr;
+        for (const Ring &ring : _rings) {
+            const float distance = std::hypot(led.x - ring.origin.x, led.y - ring.origin.y);
+            const float offset = (distance - ring.radius) / RingWidth;
+            const float fade = 1.0f - smooth((ring.age / RingLife - 0.6f) / 0.4f);
+            float value = std::min(1.0f, 1.6f * std::exp(-offset * offset) * std::exp(-ring.age / RingDecay) * fade);
+            float flash = 0.0f;
+            if (distance < 0.3f) {
+                const float raw = 1.25f * std::exp(-ring.age / FlashDecay) * (1.0f - smooth((ring.age - 0.25f) / (FlashLife - 0.25f)));
+                if (raw >= value) {
+                    value = std::min(1.0f, raw);
+                    flash = std::clamp((raw - 1.0f) * 4.0f, 0.0f, 1.0f);
+                }
+            }
+            if (value > level) {
+                level = value;
+                white = flash;
+                strongest = &ring;
+            }
+        }
+        float rgb[3] = {base[0], base[1], base[2]};
+        if (strongest) {
+            const float mix = std::pow(level, 0.6f);
+            const float target[3] = {strongest->color.redF(), strongest->color.greenF(), strongest->color.blueF()};
+            for (int c = 0; c < 3; ++c) {
+                rgb[c] += (target[c] - rgb[c]) * mix;
+                rgb[c] += (1.0f - rgb[c]) * white;
+            }
+        }
+        result.colors.append(toShadedColor(std::pow(rgb[0], Gamma), std::pow(rgb[1], Gamma), std::pow(rgb[2], Gamma)));
     }
     return result;
 }
@@ -189,6 +243,16 @@ static MusicFrame threshold(const QByteArray &rgb, const QVector<LedPosition> &l
         frame.colors.append(toKeyColor(channel(rgb, slot, 0), channel(rgb, slot, 1), channel(rgb, slot, 2)));
         frame.lit.append(peak(rgb, slot) >= limit);
     }
+    return frame;
+}
+
+MusicFrame shadedFrame(const QByteArray &rgb, const QVector<LedPosition> &leds)
+{
+    MusicFrame frame;
+    const QVector<int> ledSlots = slotsFor(leds);
+    for (int slot : ledSlots)
+        frame.colors.append(toShadedColor(channel(rgb, slot, 0), channel(rgb, slot, 1), channel(rgb, slot, 2)));
+    frame.lit.fill(true, leds.size());
     return frame;
 }
 

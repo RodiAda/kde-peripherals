@@ -38,6 +38,9 @@ Devices marked untested show a banner in the widget with a link to report how th
   Music has the same styles as on the RK96. The firmware takes a hue and saturation per key but one brightness for
   the whole keyboard, so music switches keys between a coloured and a dark zone. Nothing is written to the
   keyboard's flash, and the previous effect and per-key colours are put back when the animation ends.
+  With a firmware that honours the brightness of every key, set `perKeyBrightness=true` in the `[keychron-0c50]`
+  group of `~/.config/io.github.rodiada/peripheralsd.conf`: the ripple then glides over a dimmed background and
+  music fades smoothly. Stock firmware would show everything at full brightness with that setting.
 * **Battery in Power and Battery**: Plasma lists batteries known to UPower, which only reads BlueZ and kernel
   power supplies. For devices whose battery only the daemon knows (MAD R+, Logitech devices without the
   kernel driver) the system service `peripherals-batteryd` creates a virtual HID device through `/dev/uhid`

@@ -22,6 +22,7 @@ constexpr int RippleFrameMs = 25;
 constexpr int MusicFrameMs = 40;
 constexpr int EffectSwitchMs = 40;
 constexpr int TypeSolid = 0;
+constexpr float IdleGlow = 0.08f;
 constexpr int StyleByEffect = 3;
 constexpr int StylePulse = 2;
 
@@ -371,6 +372,8 @@ QString KeychronKeyboard::settingsGroup() const
 
 bool KeychronKeyboard::usesZones() const
 {
+    if (_rippleStyle.shaded)
+        return false;
     return _running == Animation::Music || (_running == Animation::Ripple && _rippleStyle.dark);
 }
 
@@ -391,6 +394,7 @@ void KeychronKeyboard::loadAnimation()
     _rippleStyle.background = QColor(s.value(QStringLiteral("rippleBackground"), QStringLiteral("#ffffff")).toString());
     _rippleStyle.color = QColor(s.value(QStringLiteral("rippleColor"), QStringLiteral("#ff4800")).toString());
     _rippleStyle.rainbow = s.value(QStringLiteral("rippleRainbow"), true).toBool();
+    _rippleStyle.shaded = s.value(QStringLiteral("perKeyBrightness"), false).toBool();
     _rippleStyle.dark = s.value(QStringLiteral("rippleDark"), false).toBool();
     _rippleStyle.speed = std::clamp(s.value(QStringLiteral("rippleSpeed"), 50).toInt(), 0, 100);
     _musicStyle = std::clamp(s.value(QStringLiteral("musicStyle"), 0).toInt(), 0, StyleByEffect);
@@ -516,8 +520,10 @@ bool KeychronKeyboard::startAnimation()
         };
         ok = _session.setZoneEffects(0, entry(EffectPerKey, 127)) && _session.setZoneEffects(1, entry(EffectReactiveSimple, 255)) && ok;
         ok = sendZones(QVector<bool>(leds, false)) && _session.setEffect(EffectMixed) && ok;
-    } else {
+    } else if (_running == Animation::Ripple) {
         ok = sendRipple() && _session.setEffect(EffectPerKey) && ok;
+    } else {
+        ok = sendColors(QVector<KeyColor>(leds, KeyColor{0, 0, 0})) && _session.setEffect(EffectPerKey) && ok;
     }
     if (_running == Animation::Music)
         _audio.start();
@@ -610,13 +616,20 @@ void KeychronKeyboard::drawMusic()
         palette.blue = c.blueF();
         const spectrum::Scene scene = _musicStyle == StylePulse ? spectrum::Scene::Pulse : sceneForEffect(_lighting.effect);
         const spectrum::Reaction reaction{float(_musicDepth) / 100.0f, _musicTempo, _musicInvert};
-        frame = sceneFrame(_scenes.render(levels, scene, palette, 1.0f, seconds, reaction), _positions, scene, _musicInvert);
+        const QByteArray rgb = _scenes.render(levels, scene, palette, 1.0f, seconds, reaction);
+        frame = _rippleStyle.shaded ? shadedFrame(rgb, _positions) : sceneFrame(rgb, _positions, scene, _musicInvert);
     } else {
-        const QVector<float> scaled = sharpen(levels, float(_musicDepth) / 100.0f);
+        const float depth = float(_musicDepth) / 100.0f;
+        QVector<float> scaled = levels;
+        for (float &level : scaled)
+            level *= depth;
+        if (!_rippleStyle.shaded)
+            scaled = sharpen(levels, depth);
         const auto style = _musicStyle == 1 ? spectrum::Style::Rainbow : spectrum::Style::Bars;
-        frame = barsFrame(spectrum::frame(scaled, style, 1.0f, _tick++, 0.0f, _musicInvert), _positions);
+        const QByteArray rgb = spectrum::frame(scaled, style, 1.0f, _tick++, _rippleStyle.shaded ? IdleGlow : 0.0f, _musicInvert);
+        frame = _rippleStyle.shaded ? shadedFrame(rgb, _positions) : barsFrame(rgb, _positions);
     }
-    if (sendColors(frame.colors) && sendZones(frame.lit))
+    if (sendColors(frame.colors) && (!usesZones() || sendZones(frame.lit)))
         sendLevel(frame.level);
 }
 
@@ -631,7 +644,7 @@ bool KeychronKeyboard::sendColors(const QVector<KeyColor> &colors)
         for (const KeyColor &c : part) {
             hsv.append(char(c.hue));
             hsv.append(char(c.saturation));
-            hsv.append(char(255));
+            hsv.append(char(c.value));
         }
         if (!_session.setKeyColors(first, hsv)) {
             _sentColors.clear();

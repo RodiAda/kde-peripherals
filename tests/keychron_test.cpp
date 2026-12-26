@@ -448,6 +448,18 @@ static void testRippleField()
     for (int i = 0; i < 40; ++i)
         field.advance(0.025f, style);
     check(!field.active() && field.render(leds, style).colors == QVector<KeyColor>(18, white), "ripple: fades out");
+    style.shaded = true;
+    const auto calm = field.render(leds, style).colors;
+    check(calm[0].value > 20 && calm[0].value < 60, "ripple: shaded background is dim");
+    field.press(leds[0], style);
+    const auto flash = field.render(leds, style).colors;
+    check(flash[0].value == 255 && flash[0].saturation < 40 && flash[12] == calm[12], "ripple: shaded flash is white");
+    for (int i = 0; i < 20; ++i)
+        field.advance(0.025f, style);
+    const auto ring = field.render(leds, style).colors;
+    check(ring[8].value > 200 && ring[15] == calm[15], "ripple: shaded ring is bright");
+    style.dark = true;
+    check(RippleField().render(leds, style).colors[3].value == 0, "ripple: shaded dark background is black");
     check(toKeyColor(1, 0, 0) == KeyColor{0, 255} && toKeyColor(0, 1, 0) == KeyColor{85, 255} && toKeyColor(0, 0, 1) == KeyColor{171, 255},
           "colors: primary hues");
 }

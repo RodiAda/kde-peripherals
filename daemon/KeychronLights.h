@@ -16,10 +16,12 @@ struct LedPosition {
 struct KeyColor {
     uint8_t hue = 0;
     uint8_t saturation = 0;
+    uint8_t value = 255;
     bool operator==(const KeyColor &) const = default;
 };
 
 KeyColor toKeyColor(float r, float g, float b);
+KeyColor toShadedColor(float r, float g, float b);
 QVector<LedPosition> ledPositions(uint16_t product, const QVector<QVector<int>> &matrix, int leds);
 
 struct RippleStyle {
@@ -27,6 +29,7 @@ struct RippleStyle {
     QColor color = QColor(255, 72, 0);
     bool rainbow = true;
     bool dark = false;
+    bool shaded = false;
     int speed = 50;
 };
 
@@ -51,6 +54,8 @@ private:
         QColor color;
     };
 
+    Frame renderShaded(const QVector<LedPosition> &leds, const RippleStyle &style) const;
+
     QVector<Ring> _rings;
     float _hue = 0.0f;
 };
@@ -63,6 +68,7 @@ struct MusicFrame {
 
 spectrum::Scene sceneForEffect(int effect);
 QVector<float> sharpen(const QVector<float> &levels, float depth);
+MusicFrame shadedFrame(const QByteArray &rgb, const QVector<LedPosition> &leds);
 MusicFrame barsFrame(const QByteArray &rgb, const QVector<LedPosition> &leds);
 MusicFrame sceneFrame(const QByteArray &rgb, const QVector<LedPosition> &leds, spectrum::Scene scene, bool inverted);
 
