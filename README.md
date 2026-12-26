@@ -97,6 +97,10 @@ part of it: a firmware that does not start may leave the keyboard unusable, and 
 warranty. An official update removes the change. If you want this in the official firmware, a comment on the pull
 request helps.
 
+[Keychron/zmk#18](https://github.com/Keychron/zmk/pull/18) adds two ripple effects drawn by the keyboard itself, so
+they work without a computer and over Bluetooth. With a firmware that contains them and the switch above turned on,
+*Ripple* and *Ripple in key colors* appear in the list of effects.
+
 [Keychron/zmk#15](https://github.com/Keychron/zmk/pull/15) adds the battery level over the cable and the receiver;
 the widget shows it as soon as the keyboard reports it.
 
