@@ -566,6 +566,38 @@ static void testInterrupted()
     check(e.effect == 5 && e.colors == colors && e.keyType == 2, "interrupted: restored on the next start");
 }
 
+static void testCableToReceiver()
+{
+    QSettings().remove(QStringLiteral("keychron-0c50"));
+    Emulator e;
+    const QByteArray colors = e.colors;
+    {
+        KeychronKeyboard k(nodeInfo(e, 0x0C50));
+        k.start();
+        k.apply({}, {{QStringLiteral("ripple"), true}});
+        e.silent = true;
+    }
+    e.silent = false;
+    QJsonArray state;
+    KeychronKeyboard k(nodeInfo(e, ReceiverId));
+    QObject::connect(&k, &Device::entriesChanged, [&state](const QJsonArray &s) { state = s; });
+    k.start();
+    check(e.effect == EffectPerKey && control(state, "ripple").value(QStringLiteral("value")).toBool(), "switch: ripple continues over the receiver");
+    wait(80);
+    {
+        const std::lock_guard guard(e.lock);
+        e.keys[2 * 3 + 2] = char(1 << 5);
+    }
+    wait(120);
+    check(uint8_t(e.colors[(2 * 19 + 5) * 3 + 1]) > 100, "switch: keys are followed over the receiver");
+    e.effect = EffectIndicator;
+    wait(3200);
+    check(control(state, "ripple").value(QStringLiteral("value")).toBool(), "switch: a status indicator does not end the ripple");
+    e.effect = EffectPerKey;
+    k.apply({}, {{QStringLiteral("ripple"), false}});
+    check(e.effect == 5 && e.colors == colors && e.keyType == 2, "switch: original lighting restored over the receiver");
+}
+
 int main(int argc, char **argv)
 {
     QTemporaryDir config;
@@ -582,6 +614,7 @@ int main(int argc, char **argv)
     testMusicFrames();
     testRipple();
     testInterrupted();
+    testCableToReceiver();
     if (failures == 0)
         std::printf("keychron: all tests passed\n");
     return failures ? 1 : 0;

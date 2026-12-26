@@ -34,9 +34,9 @@ Devices marked untested show a banner in the widget with a link to report how th
   mapping and macros are left to Keychron Launcher; reset, bootloader and firmware commands are never sent.
 * **Keychron receiver**: the Ultra-Link 8K passes settings on only with its own firmware 0.1.6 or newer; 0.1.4 has no
   interface for it and the keyboard does not appear in the widget. Update the receiver in Keychron Launcher.
-* **Keychron ripple and music**: over the cable the daemon draws two animations itself with stock firmware. *Ripple
+* **Keychron ripple and music**: the daemon draws two animations itself with stock firmware, over the cable and over the receiver (about 20 frames a second; the constant radio traffic uses more battery). *Ripple
   on key press* keeps the keyboard lit and sends a coloured ring from every pressed key; for that it asks the
-  keyboard which keys are down 125 times a second, keeps only the previous state in memory and stores nothing.
+  keyboard which keys are down 125 times a second (40 over the receiver), keeps only the previous state in memory and stores nothing.
   Music has the same styles as on the RK96. The firmware takes a hue and saturation per key but one brightness for
   the whole keyboard, so music switches keys between a coloured and a dark zone. Nothing is written to the
   keyboard's flash, and the previous effect and per-key colours are put back when the animation ends.

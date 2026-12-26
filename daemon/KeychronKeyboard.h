@@ -29,6 +29,7 @@ private:
     bool findKeyboard();
     void poll();
     bool readAll();
+    bool followLighting();
     void saveNow();
     void render();
     QString applyChange(const QJsonObject &change);
@@ -43,6 +44,7 @@ private:
     void stopAnimation(bool restoreLighting = true);
     bool usesZones() const;
     int animationEffect() const;
+    void suspendAnimation();
     void tick();
     void scanKeys();
     void drawRipple();
@@ -90,6 +92,8 @@ private:
     QByteArray _sentZones;
     int _sentLevel = -1;
     int _tick = 0;
+    int _missedScans = 0;
+    bool _recheckLighting = false;
     int _musicStyle = 0;
     int _musicDepth = 100;
     bool _musicTempo = true;

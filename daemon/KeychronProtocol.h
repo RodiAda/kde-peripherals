@@ -23,6 +23,7 @@ constexpr int EffectSplash = 21;
 constexpr int EffectCount = 23;
 constexpr int EffectPerKey = 23;
 constexpr int EffectMixed = 24;
+constexpr int EffectIndicator = 0x3F;
 
 constexpr int RateSteps = 7;
 constexpr int MatrixRows = 6;

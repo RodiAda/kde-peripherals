@@ -21,6 +21,9 @@ constexpr int MaxFailures = 5;
 constexpr int KeyScanMs = 8;
 constexpr int RippleFrameMs = 25;
 constexpr int MusicFrameMs = 40;
+constexpr int ReceiverKeyScanMs = 24;
+constexpr int ReceiverMusicFrameMs = 50;
+constexpr int MaxMissedScans = 3;
 constexpr int EffectSwitchMs = 40;
 constexpr int TypeSolid = 0;
 constexpr float IdleGlow = 0.08f;
@@ -78,8 +81,10 @@ void KeychronKeyboard::start()
         Q_EMIT gone();
         return;
     }
-    if (!viaReceiver())
+    if (!viaReceiver()) {
         _model = findModel(_node.product);
+        loadAnimation();
+    }
     _saveTimer.setSingleShot(true);
     _saveTimer.setInterval(SaveDelayMs);
     connect(&_saveTimer, &QTimer::timeout, this, &KeychronKeyboard::saveNow);
@@ -92,7 +97,6 @@ void KeychronKeyboard::start()
         _error = QStringLiteral("Audio capture failed");
         render();
     });
-    loadAnimation();
     _timer.setInterval(PollIntervalMs);
     connect(&_timer, &QTimer::timeout, this, &KeychronKeyboard::poll);
     _timer.start();
@@ -113,9 +117,13 @@ bool KeychronKeyboard::findKeyboard()
             connected = slot.connected;
         }
     }
-    if (known != _model)
+    if (known != _model) {
+        suspendAnimation();
         _loaded = false;
-    _model = known;
+        _model = known;
+        if (_model)
+            loadAnimation();
+    }
     _online = connected;
     return true;
 }
@@ -125,26 +133,19 @@ void KeychronKeyboard::poll()
     bool answered = false;
     if (viaReceiver()) {
         answered = findKeyboard();
-        if (!_online)
+        if (!_online) {
+            suspendAnimation();
             _loaded = false;
-        else if (!_loaded)
+        } else if (!_loaded) {
             _loaded = readAll();
+        } else if (_running != Animation::None || _recheckLighting) {
+            followLighting();
+        }
     } else if (!_loaded) {
         answered = _loaded = readAll();
         _online = answered;
-    } else if (const auto lighting = _session.lighting()) {
+    } else if (followLighting()) {
         answered = _online = true;
-        if (_running == Animation::None) {
-            if (!_savePending)
-                _lighting = *lighting;
-        } else if (lighting->effect != 0 && lighting->effect != animationEffect()) {
-            _wanted = Animation::None;
-            stopAnimation(false);
-            _lighting = *lighting;
-            saveAnimation();
-        } else if (_running == Animation::Ripple) {
-            _lighting.brightness = lighting->brightness;
-        }
     }
     if (_loaded && _battery && _sinceBattery.elapsed() > BatteryIntervalMs) {
         if (const auto battery = _session.battery())
@@ -157,20 +158,40 @@ void KeychronKeyboard::poll()
         _failures = 0;
         _online = false;
         _loaded = false;
-        _animationTimer.stop();
-        _audio.stop();
-        _running = Animation::None;
+        suspendAnimation();
     }
     render();
 }
 
-bool KeychronKeyboard::readAll()
+bool KeychronKeyboard::followLighting()
 {
-    if (!viaReceiver())
-        recoverBackup();
     const auto lighting = _session.lighting();
     if (!lighting)
         return false;
+    if (lighting->effect == EffectIndicator)
+        return true;
+    _recheckLighting = false;
+    if (_running == Animation::None) {
+        if (!_savePending)
+            _lighting = *lighting;
+    } else if (lighting->effect != 0 && lighting->effect != animationEffect()) {
+        _wanted = Animation::None;
+        stopAnimation(false);
+        _lighting = *lighting;
+        saveAnimation();
+    } else if (_running == Animation::Ripple) {
+        _lighting.brightness = lighting->brightness;
+    }
+    return true;
+}
+
+bool KeychronKeyboard::readAll()
+{
+    recoverBackup();
+    const auto lighting = _session.lighting();
+    if (!lighting)
+        return false;
+    _recheckLighting = lighting->effect == EffectIndicator;
     _lighting = *lighting;
     _firmware = _session.firmware();
     _keychronRgb = _session.hasKeychronRgb();
@@ -179,8 +200,8 @@ bool KeychronKeyboard::readAll()
     _sleep = _session.sleepTimes();
     _battery = _session.battery();
     _sinceBattery.start();
-    if (_wanted != Animation::None && !startAnimation())
-        _wanted = Animation::None;
+    if (_wanted != Animation::None && !_recheckLighting)
+        startAnimation();
     return true;
 }
 
@@ -247,7 +268,7 @@ void KeychronKeyboard::render()
     if (!ripple && effectHasColor(_lighting.effect))
         controls.append(color(QStringLiteral("color"), QStringLiteral("lighting"), QStringLiteral("Color"),
                               QColor::fromHsvF(float(_lighting.hue) / 256.0f, float(_lighting.saturation) / 255.0f, 1.0f).name()));
-    if (_keychronRgb && !viaReceiver())
+    if (_keychronRgb)
         renderAnimation(controls);
     if (_rate) {
         QJsonArray rates;
@@ -381,7 +402,7 @@ QString KeychronKeyboard::applyChange(const QJsonObject &change)
 
 QString KeychronKeyboard::settingsGroup() const
 {
-    return QStringLiteral("keychron-%1").arg(_node.product, 4, 16, QLatin1Char('0'));
+    return QStringLiteral("keychron-%1").arg(_model ? _model->product : _node.product, 4, 16, QLatin1Char('0'));
 }
 
 bool KeychronKeyboard::usesZones() const
@@ -401,8 +422,7 @@ void KeychronKeyboard::loadAnimation()
     QSettings s;
     s.beginGroup(settingsGroup());
     const QString animation = s.value(QStringLiteral("animation")).toString();
-    _wanted = viaReceiver() ? Animation::None
-        : animation == QLatin1String("ripple") ? Animation::Ripple
+    _wanted = animation == QLatin1String("ripple") ? Animation::Ripple
         : animation == QLatin1String("music") ? Animation::Music
                                               : Animation::None;
     _rippleStyle.background = QColor(s.value(QStringLiteral("rippleBackground"), QStringLiteral("#ffffff")).toString());
@@ -467,7 +487,7 @@ void KeychronKeyboard::recoverBackup()
     for (int zone = 0; zone < Zones; ++zone)
         _canvas.effects[size_t(zone)] = s.value(QStringLiteral("effects%1").arg(zone)).toByteArray();
     bool ok = _session.setCanvas(_canvas);
-    if (current->effect == EffectPerKey || current->effect == EffectMixed) {
+    if (current->effect == EffectPerKey || current->effect == EffectMixed || current->effect == EffectIndicator) {
         _lighting = {values[0].toInt(), values[1].toInt(), values[2].toInt(), values[3].toInt(), values[4].toInt()};
         ok = restoreLighting() && ok;
     }
@@ -501,7 +521,7 @@ bool KeychronKeyboard::loadLayout()
         rows.append(*r);
     }
     _matrixLeds = rows;
-    _positions = ledPositions(_node.product, rows, leds);
+    _positions = ledPositions(_model->product, rows, leds);
     return true;
 }
 
@@ -509,7 +529,7 @@ bool KeychronKeyboard::startAnimation()
 {
     if (_running != Animation::None)
         stopAnimation();
-    if (viaReceiver() || !_keychronRgb || !loadLayout())
+    if (!_keychronRgb || !loadLayout())
         return false;
     const int leds = int(_positions.size());
     const auto canvas = _session.canvas(leds);
@@ -542,7 +562,11 @@ bool KeychronKeyboard::startAnimation()
     }
     if (_running == Animation::Music)
         _audio.start();
-    _animationTimer.setInterval(_running == Animation::Music ? MusicFrameMs : KeyScanMs);
+    if (_running == Animation::Music)
+        _animationTimer.setInterval(viaReceiver() ? ReceiverMusicFrameMs : MusicFrameMs);
+    else
+        _animationTimer.setInterval(viaReceiver() ? ReceiverKeyScanMs : KeyScanMs);
+    _missedScans = 0;
     if (!ok) {
         stopAnimation();
         return false;
@@ -571,6 +595,13 @@ void KeychronKeyboard::stopAnimation(bool restore)
         _saveTimer.start();
 }
 
+void KeychronKeyboard::suspendAnimation()
+{
+    _animationTimer.stop();
+    _audio.stop();
+    _running = Animation::None;
+}
+
 void KeychronKeyboard::tick()
 {
     if (_running == Animation::Ripple) {
@@ -585,8 +616,14 @@ void KeychronKeyboard::tick()
 void KeychronKeyboard::scanKeys()
 {
     const auto keys = _session.matrix();
-    if (!keys)
+    if (!keys) {
+        if (++_missedScans >= MaxMissedScans) {
+            suspendAnimation();
+            _loaded = false;
+        }
         return;
+    }
+    _missedScans = 0;
     if (_keys.size() == keys->size()) {
         for (int row = 0; row < MatrixRows; ++row) {
             for (int col = 0; col < MatrixColumns; ++col) {
@@ -646,6 +683,10 @@ void KeychronKeyboard::drawMusic()
     }
     if (sendColors(frame.colors) && (!usesZones() || sendZones(frame.lit)))
         sendLevel(frame.level);
+    else if (++_missedScans >= MaxMissedScans) {
+        suspendAnimation();
+        _loaded = false;
+    }
 }
 
 bool KeychronKeyboard::sendColors(const QVector<KeyColor> &colors)
