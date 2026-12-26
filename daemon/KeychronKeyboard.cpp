@@ -251,6 +251,8 @@ void KeychronKeyboard::render()
     if (_keychronRgb) {
         effects.append(option(EffectPerKey, QString::fromLatin1(effectName(EffectPerKey))));
         effects.append(option(EffectMixed, QString::fromLatin1(effectName(EffectMixed))));
+        if (_rippleStyle.shaded || _lighting.effect == EffectRipple)
+            effects.append(option(EffectRipple, QString::fromLatin1(effectName(EffectRipple))));
     }
     if (_lighting.effect >= effects.size())
         effects.append(option(_lighting.effect, QStringLiteral("Custom")));
@@ -328,10 +330,14 @@ QString KeychronKeyboard::applyChange(const QJsonObject &change)
     };
 
     if (const auto v = number("effect")) {
-        if (*v < 0 || *v > (_keychronRgb ? EffectMixed : EffectCount - 1))
+        if (*v < 0 || *v > (!_keychronRgb ? EffectCount - 1 : _rippleStyle.shaded ? EffectRipple : EffectMixed))
             return QStringLiteral("Invalid value");
         if (_running == Animation::None && !_session.setEffect(*v))
             return failed;
+        if (_running == Animation::None && *v == EffectRipple && _session.effect() != EffectRipple) {
+            _session.setEffect(_lighting.effect);
+            return QStringLiteral("This firmware does not have this effect");
+        }
         _lighting.effect = *v;
         lightingChanged();
     }

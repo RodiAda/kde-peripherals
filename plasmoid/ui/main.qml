@@ -289,6 +289,8 @@ PlasmoidItem {
         case "Ripple color": return i18n("Ripple color")
         case "Firmware with per-key brightness": return i18n("Firmware with per-key brightness")
         case "With modified firmware these effects fade smoothly instead of switching keys on and off.": return i18n("With modified firmware these effects fade smoothly instead of switching keys on and off.")
+        case "Ripple": return i18n("Ripple")
+        case "This firmware does not have this effect": return i18n("This firmware does not have this effect")
         case "Dark background": return i18n("Dark background")
         case "Ripple speed": return i18n("Ripple speed")
         case "Scroll wheel": return i18n("Scroll wheel")

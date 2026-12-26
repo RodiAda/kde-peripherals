@@ -839,3 +839,9 @@ msgstr "С изменённой прошивкой эти эффекты пла�
 
 msgid "Learn more"
 msgstr "Подробнее"
+
+msgid "Ripple"
+msgstr "Рябь"
+
+msgid "This firmware does not have this effect"
+msgstr "В этой прошивке нет такого эффекта"

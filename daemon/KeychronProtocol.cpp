@@ -122,17 +122,19 @@ const char *effectName(int effect)
         return "Per-key colors";
     if (effect == EffectMixed)
         return "Mixed effects";
+    if (effect == EffectRipple)
+        return "Ripple";
     return effect >= 0 && effect < EffectCount ? Effects[effect] : "Custom";
 }
 
 bool effectHasSpeed(int effect)
 {
-    return effect > EffectSolid && effect < EffectCount;
+    return (effect > EffectSolid && effect < EffectCount) || effect == EffectRipple;
 }
 
 bool effectHasColor(int effect)
 {
-    return (effect >= EffectSolid && effect <= 3)
+    return effect == EffectRipple || (effect >= EffectSolid && effect <= 3)
         || (effect >= EffectReactiveSimple && effect < EffectCount && effect != EffectSplash);
 }
 
@@ -243,7 +245,13 @@ bool Session::setBrightness(int value)
 
 bool Session::setEffect(int effect)
 {
-    return setLighting(RgbEffect, bytes({std::clamp(effect, 0, EffectMixed)}));
+    return setLighting(RgbEffect, bytes({std::clamp(effect, 0, EffectRipple)}));
+}
+
+std::optional<int> Session::effect()
+{
+    const auto r = transact(bytes({CmdGet, ChannelRgbMatrix, RgbEffect}), 3);
+    return r ? std::optional<int>(at(*r, 3)) : std::nullopt;
 }
 
 bool Session::setSpeed(int value)

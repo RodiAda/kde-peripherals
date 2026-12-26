@@ -48,6 +48,7 @@ struct Emulator {
     int idle = 600, sleep = 7200;
     int protocol = 3;
     int battery = 0;
+    int lastEffect = EffectMixed;
     int keyType = 2;
     int flashWrites = 0;
     QByteArray colors = QByteArray(97 * 3, '\x2B');
@@ -139,8 +140,11 @@ struct Emulator {
                 if (set)
                     brightness = brightness * 255 / 256;
             }
-            else if (u(2) == 2)
+            else if (u(2) == 2) {
                 value(effect, 3);
+                if (set)
+                    effect = std::min(effect, lastEffect);
+            }
             else if (u(2) == 3)
                 value(speed, 3);
             else if (u(2) == 4) {
@@ -598,6 +602,26 @@ static void testCableToReceiver()
     check(e.effect == 5 && e.colors == colors && e.keyType == 2, "switch: original lighting restored over the receiver");
 }
 
+static void testBuiltInRipple()
+{
+    QSettings().remove(QStringLiteral("keychron-0c50"));
+    Emulator e;
+    QJsonArray state;
+    KeychronKeyboard k(nodeInfo(e, 0x0C50));
+    QObject::connect(&k, &Device::entriesChanged, [&state](const QJsonArray &s) { state = s; });
+    k.start();
+    k.apply({}, {{QStringLiteral("effect"), EffectRipple}});
+    check(e.effect == 5, "built-in ripple: not offered for stock firmware");
+    k.apply({}, {{QStringLiteral("perKeyBrightness"), true}});
+    k.apply({}, {{QStringLiteral("effect"), EffectRipple}});
+    check(e.effect == 5 && state[0].toObject().value(QStringLiteral("error")) == QLatin1String("This firmware does not have this effect"),
+          "built-in ripple: missing effect is reported and undone");
+    e.lastEffect = EffectRipple;
+    k.apply({}, {{QStringLiteral("effect"), EffectRipple}, {QStringLiteral("color"), QStringLiteral("#0000ff")}});
+    check(e.effect == EffectRipple && e.hue == 171 && !control(state, "speed").isEmpty() && !control(state, "color").isEmpty(),
+          "built-in ripple: selected with color and speed");
+}
+
 int main(int argc, char **argv)
 {
     QTemporaryDir config;
@@ -615,6 +639,7 @@ int main(int argc, char **argv)
     testRipple();
     testInterrupted();
     testCableToReceiver();
+    testBuiltInRipple();
     if (failures == 0)
         std::printf("keychron: all tests passed\n");
     return failures ? 1 : 0;
