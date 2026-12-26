@@ -1,9 +1,8 @@
 #pragma once
 
-#include <QElapsedTimer>
-#include <QProcess>
 #include <QTimer>
 
+#include "AudioCapture.h"
 #include "Device.h"
 #include "RkProtocol.h"
 #include "Spectrum.h"
@@ -28,7 +27,6 @@ private:
     void render();
     void startMusic();
     void stopMusic();
-    void readAudio();
     void musicFrame();
 
     Hidraw _dev;
@@ -40,10 +38,8 @@ private:
     bool _musicInvert = false;
     int _musicDepth = 100;
     bool _musicTempo = true;
-    QProcess *_audio = nullptr;
+    AudioCapture _audio{this};
     QTimer _frameTimer{this};
-    QElapsedTimer _sinceAudio;
-    QVector<float> _samples;
     spectrum::Analyzer _analyzer;
     spectrum::SceneRenderer _scenes;
     int _tick = 0;

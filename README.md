@@ -12,7 +12,7 @@ Windows or web software.
 | MADLIONS MAD R+ (Compx chip, `373b:1040` MAD 8K dongle) | 2.4 GHz dongle | battery, voltage, DPI stages, polling rate up to 8 kHz, lift-off distance, sensor mode, motion sync, angle snapping, ripple control, sensor angle, debounce, button mapping, sleep timeout, long-distance mode, DPI indicator | tested |
 | MAD R, MAD R Major, MAD R Major+ and other ATK/Compx mice | 2.4 GHz dongle | same protocol | untested |
 | Royal Kludge RK96 RGB (`258a:0089`) | USB cable | lighting effect, brightness, speed, colour, rainbow mode, lighting timeout, music visualization (follow the effect, spectrum, rainbow, pulse; reaction strength, tempo, inverted) | tested |
-| Keychron V5 Ultra 8K (`3434:0c50`, ISO `0c51`, JIS `0c52`) | USB cable, Ultra-Link 8K receiver (`3434:d028`) | lighting effect, brightness, speed, colour, polling rate up to 8 kHz, press and release debounce, lighting and sleep timeouts | untested |
+| Keychron V5 Ultra 8K (`3434:0c50`, ISO `0c51`, JIS `0c52`) | USB cable, Ultra-Link 8K receiver (`3434:d028`) | lighting effect, brightness, speed, colour, ripple on key press, music visualization, polling rate up to 8 kHz, press and release debounce, lighting and sleep timeouts | untested |
 | Xbox, Steam Controller, DualSense and other gamepads | Bluetooth, receiver, USB | battery and connection state from the kernel (power_supply) or BlueZ, disconnect button for Bluetooth controllers | Xbox Wireless Controller over Bluetooth: untested |
 | Logitech HID++ 2.0 devices | Unifying, Bolt, Lightspeed receivers, Bluetooth, USB | battery, firmware, DPI, polling rate, SmartShift, wheel mode, natural scrolling, thumb wheel direction, Fn inversion, Easy-Switch channel, KDE actions on the gesture, actions, mode shift, middle, back and forward buttons, gestures | MX Master 4 over Bluetooth: tested; receivers and other models untested |
 
@@ -32,6 +32,12 @@ Devices marked untested show a banner in the widget with a link to report how th
   itself within seconds over the cable; over the receiver it is only read when the keyboard wakes up, to save its
   battery. Stock firmware reports the battery level over Bluetooth only, where Plasma shows it by itself. Key
   mapping and macros are left to Keychron Launcher; reset, bootloader and firmware commands are never sent.
+* **Keychron ripple and music**: over the cable the daemon draws two animations itself with stock firmware. *Ripple
+  on key press* keeps the keyboard lit and sends a coloured ring from every pressed key; for that it asks the
+  keyboard which keys are down 125 times a second, keeps only the previous state in memory and stores nothing.
+  Music has the same styles as on the RK96. The firmware takes a hue and saturation per key but one brightness for
+  the whole keyboard, so music switches keys between a coloured and a dark zone. Nothing is written to the
+  keyboard's flash, and the previous effect and per-key colours are put back when the animation ends.
 * **Battery in Power and Battery**: Plasma lists batteries known to UPower, which only reads BlueZ and kernel
   power supplies. For devices whose battery only the daemon knows (MAD R+, Logitech devices without the
   kernel driver) the system service `peripherals-batteryd` creates a virtual HID device through `/dev/uhid`

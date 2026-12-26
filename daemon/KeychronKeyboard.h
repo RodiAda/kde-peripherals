@@ -1,8 +1,11 @@
 #pragma once
 
+#include <QElapsedTimer>
 #include <QTimer>
 
+#include "AudioCapture.h"
 #include "Device.h"
+#include "KeychronLights.h"
 #include "KeychronProtocol.h"
 
 class KeychronKeyboard : public Device
@@ -20,6 +23,8 @@ public Q_SLOTS:
     void apply(const QString &id, const QJsonObject &change) override;
 
 private:
+    enum class Animation { None, Ripple, Music };
+
     bool viaReceiver() const { return _node.product == keychron::ReceiverId; }
     bool findKeyboard();
     void poll();
@@ -27,6 +32,25 @@ private:
     void saveNow();
     void render();
     QString applyChange(const QJsonObject &change);
+    QString applyAnimation(QJsonObject &change);
+    QString settingsGroup() const;
+    void loadAnimation();
+    void saveAnimation();
+    void storeBackup();
+    void recoverBackup();
+    bool loadLayout();
+    bool startAnimation();
+    void stopAnimation(bool restoreLighting = true);
+    int animationEffect() const;
+    void tick();
+    void scanKeys();
+    void drawRipple();
+    void drawMusic();
+    bool sendColors(const QVector<keychron::KeyColor> &colors);
+    bool sendZones(const QVector<bool> &lit);
+    void sendLevel(float level);
+    bool restoreLighting();
+    void renderAnimation(QJsonArray &controls) const;
 
     Hidraw _dev;
     keychron::Session _session{_dev};
@@ -44,4 +68,26 @@ private:
     std::optional<keychron::ReportRate> _rate;
     std::optional<keychron::Debounce> _debounce;
     std::optional<keychron::SleepTimes> _sleep;
+
+    Animation _wanted = Animation::None;
+    Animation _running = Animation::None;
+    keychron::Canvas _canvas;
+    QVector<QVector<int>> _matrixLeds;
+    QVector<keychron::LedPosition> _positions;
+    QByteArray _keys;
+    QTimer _animationTimer{this};
+    QElapsedTimer _sinceFrame;
+    keychron::RippleStyle _rippleStyle;
+    keychron::RippleField _ripples;
+    AudioCapture _audio{this};
+    spectrum::Analyzer _analyzer;
+    spectrum::SceneRenderer _scenes;
+    QVector<keychron::KeyColor> _sentColors;
+    QByteArray _sentZones;
+    int _sentLevel = -1;
+    int _tick = 0;
+    int _musicStyle = 0;
+    int _musicDepth = 100;
+    bool _musicTempo = true;
+    bool _musicInvert = false;
 };

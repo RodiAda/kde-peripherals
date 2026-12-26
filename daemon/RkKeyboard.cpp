@@ -10,8 +10,6 @@ using namespace rk;
 
 namespace {
 
-constexpr int SampleRate = 48000;
-constexpr int WindowSamples = 2048;
 constexpr int FrameIntervalMs = 50;
 constexpr float IdleGlow = 0.08f;
 
@@ -32,6 +30,12 @@ void RkKeyboard::start()
     load();
     connect(&_frameTimer, &QTimer::timeout, this, &RkKeyboard::musicFrame);
     _frameTimer.setInterval(FrameIntervalMs);
+    connect(&_audio, &AudioCapture::failed, this, [this](const QString &reason) {
+        qCWarning(lcPd) << "rk: audio capture stopped:" << reason;
+        _error = QStringLiteral("Audio capture failed");
+        stopMusic();
+        render();
+    });
     if (_music)
         startMusic();
     render();
@@ -39,63 +43,19 @@ void RkKeyboard::start()
 
 void RkKeyboard::startMusic()
 {
-    if (_audio)
-        return;
-    _samples = QVector<float>(WindowSamples, 0.0f);
-    _audio = new QProcess(this);
-    connect(_audio, &QProcess::readyReadStandardOutput, this, &RkKeyboard::readAudio);
-    connect(_audio, &QProcess::finished, this, [this] {
-        if (!_music)
-            return;
-        _error = QStringLiteral("Audio capture failed");
-        qCWarning(lcPd) << "rk: pw-cat exited:" << _audio->readAllStandardError();
-        stopMusic();
-        render();
-    });
-    _audio->start(QStringLiteral("pw-cat"),
-                  {QStringLiteral("--record"), QStringLiteral("--raw"), QStringLiteral("--format"), QStringLiteral("f32"),
-                   QStringLiteral("--rate"), QString::number(SampleRate), QStringLiteral("--channels"), QStringLiteral("1"),
-                   QStringLiteral("--latency"), QStringLiteral("20ms"), QStringLiteral("-P"),
-                   QStringLiteral("{ stream.capture.sink=true node.name=peripheralsd-music media.name=\"Keyboard lighting\" application.id=org.kde.plasma-pa application.name=peripheralsd }"),
-                   QStringLiteral("-")});
-    _sinceAudio.start();
+    _audio.start();
     _frameTimer.start();
 }
 
 void RkKeyboard::stopMusic()
 {
     _frameTimer.stop();
-    if (_audio) {
-        _audio->disconnect(this);
-        _audio->kill();
-        _audio->waitForFinished(1000);
-        _audio->deleteLater();
-        _audio = nullptr;
-    }
-}
-
-void RkKeyboard::readAudio()
-{
-    const QByteArray data = _audio->readAllStandardOutput();
-    const int count = int(data.size() / sizeof(float));
-    if (count <= 0)
-        return;
-    const auto *values = reinterpret_cast<const float *>(data.constData());
-    if (count >= WindowSamples) {
-        _samples = QVector<float>(values + count - WindowSamples, values + count);
-    } else {
-        _samples.remove(0, count);
-        _samples.append(QVector<float>(values, values + count));
-    }
-    _sinceAudio.start();
+    _audio.stop();
 }
 
 void RkKeyboard::musicFrame()
 {
-    if (_sinceAudio.elapsed() > 200)
-        _samples.fill(0.0f);
-    const auto magnitudes = spectrum::bandMagnitudes(_samples.constData(), int(_samples.size()), SampleRate,
-                                                     spectrum::Columns, 40.0f, 16000.0f);
+    const auto magnitudes = _audio.bands(spectrum::Columns);
     const auto levels = _analyzer.process(magnitudes);
     QByteArray rgb;
     spectrum::Reaction reaction;

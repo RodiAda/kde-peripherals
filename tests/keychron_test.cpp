@@ -1,7 +1,12 @@
 #include <QCoreApplication>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QSettings>
+#include <QTemporaryDir>
+#include <QEventLoop>
+#include <QTimer>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -42,6 +47,12 @@ struct Emulator {
     int press = 5, release = 5;
     int idle = 600, sleep = 7200;
     int protocol = 3;
+    int keyType = 2;
+    int flashWrites = 0;
+    QByteArray colors = QByteArray(97 * 3, '\x2B');
+    QByteArray zones = QByteArray(97, '\0');
+    QByteArray effects[2] = {QByteArray(40, '\x05'), QByteArray(40, '\x02')};
+    QByteArray keys = QByteArray(18, '\0');
 
     Emulator()
     {
@@ -137,12 +148,77 @@ struct Emulator {
         case 0x09:
             ++saves;
             break;
+        case 0x02:
+            if (u(1) == 3)
+                d.replace(3, keys.size(), keys);
+            break;
+        case 0xA8:
+            rgb(d);
+            break;
         case 0xA7:
             vendor(d);
             break;
         default:
             d[0] = char(0xFF);
         }
+    }
+
+    void rgb(QByteArray &d)
+    {
+        const auto u = [&d](int i) { return int(uint8_t(d[i])); };
+        const int first = u(2), count = u(3);
+        bool ok = true;
+        switch (u(1)) {
+        case 0x02:
+            ++flashWrites;
+            break;
+        case 0x05:
+            d[3] = 97;
+            break;
+        case 0x06: {
+            const int row = u(2);
+            for (int c = 0; c < 19; ++c)
+                d[3 + c] = char(row * 19 + c < 97 ? row * 19 + c : 0xFF);
+            break;
+        }
+        case 0x07:
+            d[3] = char(keyType);
+            break;
+        case 0x08:
+            keyType = first;
+            break;
+        case 0x09:
+            ok = count <= 9;
+            if (ok)
+                d.replace(3, count * 3, colors.mid(first * 3, count * 3));
+            break;
+        case 0x0A:
+            ok = count <= 9 && first + count <= 97;
+            if (ok)
+                colors.replace(first * 3, count * 3, d.mid(4, count * 3));
+            break;
+        case 0x0C:
+            ok = count <= 29 && first + count <= 97;
+            if (ok)
+                d.replace(3, count, zones.mid(first, count));
+            break;
+        case 0x0D:
+            ok = count <= 28 && first + count <= 97;
+            if (ok)
+                zones.replace(first, count, d.mid(4, count));
+            break;
+        case 0x0E:
+            ok = u(4) <= 3 && count + u(4) <= 5;
+            if (ok)
+                d.replace(3, u(4) * 8, effects[first & 1].mid(count * 8, u(4) * 8));
+            break;
+        case 0x0F:
+            ok = u(4) <= 3 && count + u(4) <= 5;
+            if (ok)
+                effects[first & 1].replace(count * 8, u(4) * 8, d.mid(5, u(4) * 8));
+            break;
+        }
+        d[2] = ok ? 0 : 1;
     }
 
     void vendor(QByteArray &d)
@@ -203,6 +279,13 @@ struct Emulator {
         }
     }
 };
+
+static void wait(int ms)
+{
+    QEventLoop loop;
+    QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+    loop.exec();
+}
 
 static QByteArray descriptor()
 {
@@ -293,7 +376,7 @@ static void testCable()
         check(e.effect == 1, "cable: unknown effect refused");
     }
     check(e.saves == 1, "cable: lighting saved once");
-    const std::set<int> allowed{0x07, 0x08, 0x09, 0xA1, 0xA2, 0xA7};
+    const std::set<int> allowed{0x02, 0x07, 0x08, 0x09, 0xA1, 0xA2, 0xA7, 0xA8};
     for (int c : e.commands)
         check(allowed.count(c) == 1, "cable: only known safe commands are sent");
 }
@@ -341,14 +424,121 @@ static void testOldProtocol()
     check(!s.lighting(), "silent: no data");
 }
 
+static void testRippleField()
+{
+    QVector<LedPosition> leds;
+    for (int i = 0; i < 18; ++i)
+        leds.append({float(i), 0.0f});
+    RippleStyle style;
+    style.rainbow = false;
+    style.color = QColor(255, 0, 0);
+    RippleField field;
+    const KeyColor white = toKeyColor(1, 1, 1);
+    check(field.render(leds, style) == QVector<KeyColor>(18, white), "ripple: calm keyboard shows the background");
+    field.press(leds[0], style);
+    auto frame = field.render(leds, style);
+    check(frame[0].saturation == 255 && frame[12] == white, "ripple: flash starts on the key");
+    for (int i = 0; i < 20; ++i)
+        field.advance(0.025f, style);
+    frame = field.render(leds, style);
+    check(frame[8].saturation > 200 && frame[15] == white && frame[4].saturation < 60, "ripple: the ring moved outwards");
+    for (int i = 0; i < 40; ++i)
+        field.advance(0.025f, style);
+    check(!field.active() && field.render(leds, style) == QVector<KeyColor>(18, white), "ripple: fades out");
+    check(toKeyColor(1, 0, 0) == KeyColor{0, 255} && toKeyColor(0, 1, 0) == KeyColor{85, 255} && toKeyColor(0, 0, 1) == KeyColor{171, 255},
+          "colors: primary hues");
+}
+
+static void testMusicFrames()
+{
+    const auto leds = ledPositions(0x0C50, {}, 97);
+    QVector<float> levels(spectrum::Columns, 0.0f);
+    auto lit = [&](float level) {
+        levels[0] = level;
+        const auto f = barsFrame(spectrum::frame(levels, spectrum::Style::Bars, 1.0f, 0, 0.08f), leds, false);
+        return int(std::count(f.lit.begin(), f.lit.end(), true));
+    };
+    const int quiet = lit(0.0f);
+    check(quiet > 5 && quiet < 20, "music: only the bottom row is lit in silence");
+    check(lit(1.0f) > quiet, "music: bars light more keys");
+    spectrum::SceneRenderer scenes;
+    const QByteArray rgb = scenes.render(QVector<float>(spectrum::Columns, 1.0f), spectrum::Scene::Pulse, {}, 1.0f, 0.04f);
+    const auto pulse = sceneFrame(rgb, leds, spectrum::Scene::Pulse, false);
+    check(!pulse.lit.contains(false) && pulse.level > 0.3f, "music: pulse lights everything");
+}
+
+static void testRipple()
+{
+    Emulator e;
+    const QByteArray colors = e.colors, zones = e.zones;
+    QJsonArray state;
+    {
+        KeychronKeyboard k(nodeInfo(e, 0x0C50));
+        QObject::connect(&k, &Device::entriesChanged, [&state](const QJsonArray &s) { state = s; });
+        k.start();
+        check(!control(state, "ripple").value(QStringLiteral("value")).toBool(true), "ripple: off by default");
+        k.apply({}, {{QStringLiteral("ripple"), true}, {QStringLiteral("rippleRainbow"), false}});
+        check(e.effect == EffectPerKey && e.keyType == 0, "ripple: per-key mode");
+        check(control(state, "effect").isEmpty() && !control(state, "rippleColor").isEmpty(), "ripple: own controls");
+        wait(60);
+        const QByteArray calm = e.colors;
+        {
+            const std::lock_guard guard(e.lock);
+            e.keys[2 * 3 + 2] = char(1 << 5);
+        }
+        wait(90);
+        const int led = 2 * 19 + 5;
+        check(e.colors != calm && uint8_t(e.colors[led * 3 + 1]) > 200, "ripple: pressed key flashes");
+        k.apply({}, {{QStringLiteral("brightness"), 40}});
+        check(e.brightness == 102, "ripple: brightness still works");
+        wait(1500);
+        check(e.colors == calm, "ripple: returns to the background while the key is held");
+        k.apply({}, {{QStringLiteral("ripple"), false}});
+        check(e.effect == 5 && e.keyType == 2 && e.colors == colors && e.zones == zones, "ripple: everything restored");
+        k.apply({}, {{QStringLiteral("ripple"), true}});
+        e.effect = 7;
+        wait(3400);
+        check(e.effect == 7 && e.colors == colors && !control(state, "ripple").value(QStringLiteral("value")).toBool(true),
+              "ripple: gives way to an effect chosen on the keyboard");
+    }
+    check(e.flashWrites == 0, "ripple: per-key colors are never written to flash");
+}
+
+static void testInterrupted()
+{
+    Emulator e;
+    const QByteArray colors = e.colors;
+    {
+        KeychronKeyboard k(nodeInfo(e, 0x0C50));
+        k.start();
+        k.apply({}, {{QStringLiteral("ripple"), true}});
+        check(e.effect == EffectPerKey, "interrupted: running");
+        e.silent = true;
+    }
+    e.silent = false;
+    check(e.effect == EffectPerKey && e.colors != colors, "interrupted: left as is");
+    QSettings().setValue(QStringLiteral("keychron-0c50/animation"), QStringLiteral("off"));
+    KeychronKeyboard k(nodeInfo(e, 0x0C50));
+    k.start();
+    check(e.effect == 5 && e.colors == colors && e.keyType == 2, "interrupted: restored on the next start");
+}
+
 int main(int argc, char **argv)
 {
+    QTemporaryDir config;
+    qputenv("XDG_CONFIG_HOME", config.path().toLocal8Bit());
     QCoreApplication app(argc, argv);
+    app.setOrganizationName(QStringLiteral("test"));
+    app.setApplicationName(QStringLiteral("keychron-test"));
     testTables();
     testCable();
     testReceiver();
     testReceiverAsleep();
     testOldProtocol();
+    testRippleField();
+    testMusicFrames();
+    testRipple();
+    testInterrupted();
     if (failures == 0)
         std::printf("keychron: all tests passed\n");
     return failures ? 1 : 0;

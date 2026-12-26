@@ -815,3 +815,15 @@ msgstr "Антидребезг нажатия"
 
 msgid "Release debounce"
 msgstr "Антидребезг отпускания"
+
+msgid "Ripple on key press"
+msgstr "Рябь от нажатий"
+
+msgid "Background color"
+msgstr "Цвет фона"
+
+msgid "Ripple color"
+msgstr "Цвет ряби"
+
+msgid "Ripple speed"
+msgstr "Скорость ряби"

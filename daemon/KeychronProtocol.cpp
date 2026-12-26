@@ -14,9 +14,12 @@ constexpr int Attempts = 2;
 constexpr uint8_t CmdSet = 0x07;
 constexpr uint8_t CmdGet = 0x08;
 constexpr uint8_t CmdSave = 0x09;
+constexpr uint8_t CmdKeyboardValue = 0x02;
+constexpr uint8_t ValueMatrix = 0x03;
 constexpr uint8_t CmdFirmware = 0xA1;
 constexpr uint8_t CmdFeatures = 0xA2;
 constexpr uint8_t CmdVendor = 0xA7;
+constexpr uint8_t CmdRgb = 0xA8;
 constexpr uint8_t CmdReceiverState = 0xB2;
 constexpr uint8_t Unhandled = 0xFF;
 
@@ -36,6 +39,20 @@ constexpr uint8_t VendorSetSleep = 0x0C;
 constexpr uint8_t VendorRate = 0x0D;
 constexpr uint8_t VendorSetRate = 0x0E;
 constexpr int SeparateRatesProtocol = 3;
+
+constexpr uint8_t RgbLedCount = 0x05;
+constexpr uint8_t RgbLedIndex = 0x06;
+constexpr uint8_t RgbGetType = 0x07;
+constexpr uint8_t RgbSetType = 0x08;
+constexpr uint8_t RgbGetColors = 0x09;
+constexpr uint8_t RgbSetColors = 0x0A;
+constexpr uint8_t RgbGetZones = 0x0C;
+constexpr uint8_t RgbSetZones = 0x0D;
+constexpr uint8_t RgbGetZoneEffects = 0x0E;
+constexpr uint8_t RgbSetZoneEffects = 0x0F;
+constexpr int ColorsPerReport = 9;
+constexpr int ZonesPerReport = 28;
+constexpr int EffectsPerReport = 3;
 
 constexpr Model Models[] = {
     {0x0C50, "V5 Ultra 8K"},
@@ -292,6 +309,115 @@ bool Session::setSleepTimes(const SleepTimes &times)
     if (times.idle < IdleMin || times.idle > 0xFFFF || times.sleep < SleepMin || times.sleep > 0xFFFF)
         return false;
     return vendorSet(bytes({CmdVendor, VendorSetSleep, times.idle & 0xFF, times.idle >> 8, times.sleep & 0xFF, times.sleep >> 8}));
+}
+
+std::optional<QByteArray> Session::rgb(const QByteArray &request)
+{
+    const auto r = transact(bytes({CmdRgb}) + request, 2);
+    return r && at(*r, 2) == 0 ? r : std::nullopt;
+}
+
+std::optional<QByteArray> Session::matrix()
+{
+    const auto r = transact(bytes({CmdKeyboardValue, ValueMatrix, 0}), 2);
+    if (!r)
+        return std::nullopt;
+    return r->mid(3, MatrixRows * MatrixRowBytes);
+}
+
+int Session::ledCount()
+{
+    const auto r = rgb(bytes({RgbLedCount}));
+    return r ? at(*r, 3) : 0;
+}
+
+std::optional<QVector<int>> Session::ledRow(int row)
+{
+    const auto r = rgb(bytes({RgbLedIndex, row, 0xFF, 0xFF, 0x07}));
+    if (!r)
+        return std::nullopt;
+    QVector<int> leds;
+    for (int c = 0; c < MatrixColumns; ++c)
+        leds.append(at(*r, 3 + c) == 0xFF ? -1 : at(*r, 3 + c));
+    return leds;
+}
+
+std::optional<Canvas> Session::canvas(int leds)
+{
+    Canvas canvas;
+    const auto type = rgb(bytes({RgbGetType}));
+    if (!type)
+        return std::nullopt;
+    canvas.type = at(*type, 3);
+    for (int i = 0; i < leds; i += ColorsPerReport) {
+        const int n = std::min(ColorsPerReport, leds - i);
+        const auto r = rgb(bytes({RgbGetColors, i, n}));
+        if (!r)
+            return std::nullopt;
+        canvas.colors += r->mid(3, n * 3);
+    }
+    for (int i = 0; i < leds; i += ZonesPerReport) {
+        const int n = std::min(ZonesPerReport, leds - i);
+        const auto r = rgb(bytes({RgbGetZones, i, n}));
+        if (!r)
+            return std::nullopt;
+        canvas.zones += r->mid(3, n);
+    }
+    for (int zone = 0; zone < Zones; ++zone) {
+        for (int i = 0; i < EffectsPerZone; i += EffectsPerReport) {
+            const int n = std::min(EffectsPerReport, EffectsPerZone - i);
+            const auto r = rgb(bytes({RgbGetZoneEffects, zone, i, n}));
+            if (!r)
+                return std::nullopt;
+            canvas.effects[size_t(zone)] += r->mid(3, n * EffectEntrySize);
+        }
+    }
+    return canvas;
+}
+
+bool Session::setCanvas(const Canvas &canvas)
+{
+    bool ok = setKeyType(canvas.type) && setKeyColors(0, canvas.colors) && setKeyZones(0, canvas.zones);
+    for (int zone = 0; zone < Zones; ++zone)
+        ok = setZoneEffects(zone, canvas.effects[size_t(zone)]) && ok;
+    return ok;
+}
+
+bool Session::setKeyType(int type)
+{
+    return rgb(bytes({RgbSetType, type})).has_value();
+}
+
+bool Session::setKeyColors(int first, const QByteArray &hsv)
+{
+    const int count = int(hsv.size()) / 3;
+    for (int i = 0; i < count; i += ColorsPerReport) {
+        const int n = std::min(ColorsPerReport, count - i);
+        if (!rgb(bytes({RgbSetColors, first + i, n}) + hsv.mid(i * 3, n * 3)))
+            return false;
+    }
+    return true;
+}
+
+bool Session::setKeyZones(int first, const QByteArray &zones)
+{
+    for (int i = 0; i < zones.size(); i += ZonesPerReport) {
+        const QByteArray part = zones.mid(i, ZonesPerReport);
+        if (!rgb(bytes({RgbSetZones, first + i, int(part.size())}) + part))
+            return false;
+    }
+    return true;
+}
+
+bool Session::setZoneEffects(int zone, const QByteArray &entries)
+{
+    const int count = int(entries.size()) / EffectEntrySize;
+    for (int i = 0; i < count; i += EffectsPerReport) {
+        const int n = std::min(EffectsPerReport, count - i);
+        if (!rgb(bytes({RgbSetZoneEffects, zone, i, n}) + entries.mid(i * EffectEntrySize, n * EffectEntrySize)))
+            return false;
+    }
+    return true;
 }
 
 }

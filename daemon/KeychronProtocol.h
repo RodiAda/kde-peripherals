@@ -2,6 +2,7 @@
 
 #include <QByteArray>
 #include <QString>
+#include <QVector>
 
 #include <array>
 #include <cstdint>
@@ -24,6 +25,13 @@ constexpr int EffectPerKey = 23;
 constexpr int EffectMixed = 24;
 
 constexpr int RateSteps = 7;
+constexpr int MatrixRows = 6;
+constexpr int MatrixColumns = 19;
+constexpr int MatrixRowBytes = 3;
+constexpr int Zones = 2;
+constexpr int EffectsPerZone = 5;
+constexpr int EffectEntrySize = 8;
+
 constexpr int DebounceMax = 50;
 constexpr int IdleMin = 5;
 constexpr int SleepMin = 60;
@@ -65,6 +73,13 @@ struct SleepTimes {
     int sleep = 0;
 };
 
+struct Canvas {
+    int type = 0;
+    QByteArray colors;
+    QByteArray zones;
+    std::array<QByteArray, Zones> effects;
+};
+
 struct Slot {
     uint16_t vendor = 0;
     uint16_t product = 0;
@@ -94,11 +109,21 @@ public:
     bool setDebounce(const Debounce &debounce);
     std::optional<SleepTimes> sleepTimes();
     bool setSleepTimes(const SleepTimes &times);
+    std::optional<QByteArray> matrix();
+    int ledCount();
+    std::optional<QVector<int>> ledRow(int row);
+    std::optional<Canvas> canvas(int leds);
+    bool setCanvas(const Canvas &canvas);
+    bool setKeyType(int type);
+    bool setKeyColors(int first, const QByteArray &hsv);
+    bool setKeyZones(int first, const QByteArray &zones);
+    bool setZoneEffects(int zone, const QByteArray &entries);
 
 private:
     std::optional<QByteArray> transact(const QByteArray &request, int echo);
     std::optional<QByteArray> vendorGet(uint8_t command);
     bool vendorSet(const QByteArray &request);
+    std::optional<QByteArray> rgb(const QByteArray &request);
     bool setLighting(uint8_t value, const QByteArray &data);
 
     Hidraw &_dev;

@@ -18,7 +18,9 @@ add_library(peripherals-core STATIC
     daemon/CompxMouse.cpp
     daemon/HidppProtocol.cpp
     daemon/LogitechDevice.cpp
+    daemon/AudioCapture.cpp
     daemon/KeychronProtocol.cpp
+    daemon/KeychronLights.cpp
     daemon/KeychronKeyboard.cpp
     daemon/RkProtocol.cpp
     daemon/RkKeyboard.cpp

@@ -2,6 +2,8 @@
 
 #include <QColor>
 #include <QJsonDocument>
+#include <QSettings>
+#include <QThread>
 
 #include <algorithm>
 
@@ -14,6 +16,13 @@ namespace {
 constexpr int PollIntervalMs = 3000;
 constexpr int SaveDelayMs = 1500;
 constexpr int MaxFailures = 5;
+constexpr int KeyScanMs = 8;
+constexpr int RippleFrameMs = 25;
+constexpr int MusicFrameMs = 40;
+constexpr int EffectSwitchMs = 40;
+constexpr int TypeSolid = 0;
+constexpr int StyleByEffect = 3;
+constexpr int StylePulse = 2;
 
 int toPercent(int value)
 {
@@ -47,6 +56,7 @@ QJsonArray minuteOptions(std::initializer_list<int> minutes, int currentSeconds)
 
 KeychronKeyboard::~KeychronKeyboard()
 {
+    stopAnimation();
     if (_savePending && _dev.isOpen())
         _session.saveLighting();
 }
@@ -69,6 +79,16 @@ void KeychronKeyboard::start()
     _saveTimer.setSingleShot(true);
     _saveTimer.setInterval(SaveDelayMs);
     connect(&_saveTimer, &QTimer::timeout, this, &KeychronKeyboard::saveNow);
+    _animationTimer.setTimerType(Qt::PreciseTimer);
+    connect(&_animationTimer, &QTimer::timeout, this, &KeychronKeyboard::tick);
+    connect(&_audio, &AudioCapture::failed, this, [this](const QString &reason) {
+        qCWarning(lcPd) << "keychron: audio capture stopped:" << reason;
+        _wanted = Animation::None;
+        stopAnimation();
+        _error = QStringLiteral("Audio capture failed");
+        render();
+    });
+    loadAnimation();
     _timer.setInterval(PollIntervalMs);
     connect(&_timer, &QTimer::timeout, this, &KeychronKeyboard::poll);
     _timer.start();
@@ -110,8 +130,17 @@ void KeychronKeyboard::poll()
         _online = answered;
     } else if (const auto lighting = _session.lighting()) {
         answered = _online = true;
-        if (!_savePending)
+        if (_running == Animation::None) {
+            if (!_savePending)
+                _lighting = *lighting;
+        } else if (lighting->effect != 0 && lighting->effect != animationEffect()) {
+            _wanted = Animation::None;
+            stopAnimation(false);
             _lighting = *lighting;
+            saveAnimation();
+        } else if (_running == Animation::Ripple) {
+            _lighting.brightness = lighting->brightness;
+        }
     }
     if (answered) {
         _failures = 0;
@@ -119,12 +148,17 @@ void KeychronKeyboard::poll()
         _failures = 0;
         _online = false;
         _loaded = false;
+        _animationTimer.stop();
+        _audio.stop();
+        _running = Animation::None;
     }
     render();
 }
 
 bool KeychronKeyboard::readAll()
 {
+    if (!viaReceiver())
+        recoverBackup();
     const auto lighting = _session.lighting();
     if (!lighting)
         return false;
@@ -134,12 +168,14 @@ bool KeychronKeyboard::readAll()
     _rate = _session.reportRate();
     _debounce = _session.debounce();
     _sleep = _session.sleepTimes();
+    if (_wanted != Animation::None && !startAnimation())
+        _wanted = Animation::None;
     return true;
 }
 
 void KeychronKeyboard::saveNow()
 {
-    if (!_savePending)
+    if (!_savePending || _running != Animation::None)
         return;
     _savePending = false;
     if (!_session.saveLighting()) {
@@ -183,16 +219,20 @@ void KeychronKeyboard::render()
         effects.append(option(_lighting.effect, QStringLiteral("Custom")));
 
     QJsonArray controls;
-    controls.append(choice(QStringLiteral("effect"), QStringLiteral("lighting"), QStringLiteral("Effect"), _lighting.effect, effects));
-    if (_lighting.effect != 0)
+    const bool ripple = _running == Animation::Ripple;
+    if (!ripple)
+        controls.append(choice(QStringLiteral("effect"), QStringLiteral("lighting"), QStringLiteral("Effect"), _lighting.effect, effects));
+    if (_lighting.effect != 0 || _running != Animation::None)
         controls.append(slider(QStringLiteral("brightness"), QStringLiteral("lighting"), QStringLiteral("Brightness"),
                                toPercent(_lighting.brightness), 0, 100, 1, QStringLiteral("%")));
-    if (effectHasSpeed(_lighting.effect))
+    if (!ripple && effectHasSpeed(_lighting.effect))
         controls.append(slider(QStringLiteral("speed"), QStringLiteral("lighting"), QStringLiteral("Speed"),
                                toPercent(_lighting.speed), 0, 100, 1, QStringLiteral("%")));
-    if (effectHasColor(_lighting.effect))
+    if (!ripple && effectHasColor(_lighting.effect))
         controls.append(color(QStringLiteral("color"), QStringLiteral("lighting"), QStringLiteral("Color"),
                               QColor::fromHsvF(float(_lighting.hue) / 256.0f, float(_lighting.saturation) / 255.0f, 1.0f).name()));
+    if (_keychronRgb && !viaReceiver())
+        renderAnimation(controls);
     if (_rate) {
         QJsonArray rates;
         for (int d = RateSteps - 1; d >= 0; --d)
@@ -216,17 +256,20 @@ void KeychronKeyboard::render()
     publish({e});
 }
 
-void KeychronKeyboard::apply(const QString &, const QJsonObject &change)
+void KeychronKeyboard::apply(const QString &, const QJsonObject &input)
 {
+    QJsonObject change = input;
     if (!_online || !_loaded) {
         _error = QStringLiteral("Device is asleep");
         render();
         return;
     }
-    _error = applyChange(change);
+    _error = applyAnimation(change);
+    if (_error.isEmpty())
+        _error = applyChange(change);
     if (!_error.isEmpty()) {
         qCWarning(lcPd) << "keychron apply:" << _error << QJsonDocument(change).toJson(QJsonDocument::Compact);
-        if (const auto lighting = _session.lighting())
+        if (const auto lighting = _session.lighting(); lighting && _running == Animation::None)
             _lighting = *lighting;
     }
     render();
@@ -241,27 +284,30 @@ QString KeychronKeyboard::applyChange(const QJsonObject &change)
     };
     const auto lightingChanged = [this] {
         _savePending = true;
-        _saveTimer.start();
+        if (_running == Animation::None)
+            _saveTimer.start();
+        else
+            storeBackup();
     };
 
     if (const auto v = number("effect")) {
         if (*v < 0 || *v > (_keychronRgb ? EffectMixed : EffectCount - 1))
             return QStringLiteral("Invalid value");
-        if (!_session.setEffect(*v))
+        if (_running == Animation::None && !_session.setEffect(*v))
             return failed;
         _lighting.effect = *v;
         lightingChanged();
     }
     if (const auto v = number("brightness")) {
         const int raw = fromPercent(*v);
-        if (!_session.setBrightness(raw))
+        if (_running != Animation::Music && !_session.setBrightness(raw))
             return failed;
         _lighting.brightness = raw;
         lightingChanged();
     }
     if (const auto v = number("speed")) {
         const int raw = fromPercent(*v);
-        if (!_session.setSpeed(raw))
+        if (_running == Animation::None && !_session.setSpeed(raw))
             return failed;
         _lighting.speed = raw;
         lightingChanged();
@@ -272,7 +318,7 @@ QString KeychronKeyboard::applyChange(const QJsonObject &change)
             return QStringLiteral("Invalid value");
         const int hue = std::max(0, qRound(c.hsvHueF() * 256.0f)) % 256;
         const int saturation = qRound(c.hsvSaturationF() * 255.0f);
-        if (!_session.setColor(hue, saturation))
+        if (_running == Animation::None && !_session.setColor(hue, saturation))
             return failed;
         _lighting.hue = hue;
         _lighting.saturation = saturation;
@@ -315,4 +361,378 @@ QString KeychronKeyboard::applyChange(const QJsonObject &change)
         _sleep = next;
     }
     return {};
+}
+
+QString KeychronKeyboard::settingsGroup() const
+{
+    return QStringLiteral("keychron-%1").arg(_node.product, 4, 16, QLatin1Char('0'));
+}
+
+int KeychronKeyboard::animationEffect() const
+{
+    return _running == Animation::Music ? EffectMixed : EffectPerKey;
+}
+
+void KeychronKeyboard::loadAnimation()
+{
+    QSettings s;
+    s.beginGroup(settingsGroup());
+    const QString animation = s.value(QStringLiteral("animation")).toString();
+    _wanted = viaReceiver() ? Animation::None
+        : animation == QLatin1String("ripple") ? Animation::Ripple
+        : animation == QLatin1String("music") ? Animation::Music
+                                              : Animation::None;
+    _rippleStyle.background = QColor(s.value(QStringLiteral("rippleBackground"), QStringLiteral("#ffffff")).toString());
+    _rippleStyle.color = QColor(s.value(QStringLiteral("rippleColor"), QStringLiteral("#ff4800")).toString());
+    _rippleStyle.rainbow = s.value(QStringLiteral("rippleRainbow"), true).toBool();
+    _rippleStyle.speed = std::clamp(s.value(QStringLiteral("rippleSpeed"), 50).toInt(), 0, 100);
+    _musicStyle = std::clamp(s.value(QStringLiteral("musicStyle"), 0).toInt(), 0, StyleByEffect);
+    _musicDepth = std::clamp(s.value(QStringLiteral("musicDepth"), 100).toInt(), 10, 100);
+    _musicTempo = s.value(QStringLiteral("musicTempo"), true).toBool();
+    _musicInvert = s.value(QStringLiteral("musicInvert"), false).toBool();
+}
+
+void KeychronKeyboard::saveAnimation()
+{
+    QSettings s;
+    s.beginGroup(settingsGroup());
+    s.setValue(QStringLiteral("animation"), _wanted == Animation::Ripple ? QStringLiteral("ripple")
+                                                : _wanted == Animation::Music ? QStringLiteral("music")
+                                                                              : QStringLiteral("off"));
+    s.setValue(QStringLiteral("rippleBackground"), _rippleStyle.background.name());
+    s.setValue(QStringLiteral("rippleColor"), _rippleStyle.color.name());
+    s.setValue(QStringLiteral("rippleRainbow"), _rippleStyle.rainbow);
+    s.setValue(QStringLiteral("rippleSpeed"), _rippleStyle.speed);
+    s.setValue(QStringLiteral("musicStyle"), _musicStyle);
+    s.setValue(QStringLiteral("musicDepth"), _musicDepth);
+    s.setValue(QStringLiteral("musicTempo"), _musicTempo);
+    s.setValue(QStringLiteral("musicInvert"), _musicInvert);
+}
+
+void KeychronKeyboard::storeBackup()
+{
+    QSettings s;
+    s.beginGroup(settingsGroup() + QStringLiteral("-backup"));
+    s.setValue(QStringLiteral("lighting"), QVariantList{_lighting.brightness, _lighting.effect, _lighting.speed, _lighting.hue, _lighting.saturation});
+    s.setValue(QStringLiteral("type"), _canvas.type);
+    s.setValue(QStringLiteral("colors"), _canvas.colors);
+    s.setValue(QStringLiteral("zones"), _canvas.zones);
+    for (int zone = 0; zone < Zones; ++zone)
+        s.setValue(QStringLiteral("effects%1").arg(zone), _canvas.effects[size_t(zone)]);
+    s.endGroup();
+    s.sync();
+}
+
+void KeychronKeyboard::recoverBackup()
+{
+    const QString group = settingsGroup() + QStringLiteral("-backup");
+    QSettings s;
+    s.beginGroup(group);
+    const QVariantList values = s.value(QStringLiteral("lighting")).toList();
+    if (values.size() != 5)
+        return;
+    const auto current = _session.lighting();
+    if (!current)
+        return;
+    _canvas.type = s.value(QStringLiteral("type")).toInt();
+    _canvas.colors = s.value(QStringLiteral("colors")).toByteArray();
+    _canvas.zones = s.value(QStringLiteral("zones")).toByteArray();
+    for (int zone = 0; zone < Zones; ++zone)
+        _canvas.effects[size_t(zone)] = s.value(QStringLiteral("effects%1").arg(zone)).toByteArray();
+    bool ok = _session.setCanvas(_canvas);
+    if (current->effect == EffectPerKey || current->effect == EffectMixed) {
+        _lighting = {values[0].toInt(), values[1].toInt(), values[2].toInt(), values[3].toInt(), values[4].toInt()};
+        ok = restoreLighting() && ok;
+    }
+    s.endGroup();
+    if (ok)
+        s.remove(group);
+    qCInfo(lcPd) << "keychron: restored the lighting left by an interrupted animation" << ok;
+}
+
+bool KeychronKeyboard::restoreLighting()
+{
+    bool ok = _session.setEffect(_lighting.effect);
+    QThread::msleep(EffectSwitchMs);
+    ok = _session.setSpeed(_lighting.speed) && ok;
+    ok = _session.setColor(_lighting.hue, _lighting.saturation) && ok;
+    return _session.setBrightness(_lighting.brightness) && ok;
+}
+
+bool KeychronKeyboard::loadLayout()
+{
+    if (!_positions.isEmpty())
+        return true;
+    const int leds = _session.ledCount();
+    if (leds <= 0 || leds > MatrixRows * MatrixColumns)
+        return false;
+    QVector<QVector<int>> rows;
+    for (int row = 0; row < MatrixRows; ++row) {
+        const auto r = _session.ledRow(row);
+        if (!r)
+            return false;
+        rows.append(*r);
+    }
+    _matrixLeds = rows;
+    _positions = ledPositions(_node.product, rows, leds);
+    return true;
+}
+
+bool KeychronKeyboard::startAnimation()
+{
+    if (_running != Animation::None)
+        stopAnimation();
+    if (viaReceiver() || !_keychronRgb || !loadLayout())
+        return false;
+    const int leds = int(_positions.size());
+    const auto canvas = _session.canvas(leds);
+    if (!canvas)
+        return false;
+    _canvas = *canvas;
+    storeBackup();
+    _running = _wanted;
+    _sentColors.clear();
+    _sentZones.clear();
+    _sentLevel = -1;
+    _keys.clear();
+    _ripples.clear();
+    bool ok = _session.setKeyType(TypeSolid);
+    if (_running == Animation::Ripple) {
+        ok = sendColors(_ripples.render(_positions, _rippleStyle)) && _session.setEffect(EffectPerKey) && ok;
+        _animationTimer.setInterval(KeyScanMs);
+    } else {
+        const auto entry = [](int effect, int speed) {
+            QByteArray e(EffectsPerZone * EffectEntrySize, '\0');
+            e[0] = char(effect);
+            e[3] = char(speed);
+            e[4] = char(5000 & 0xFF);
+            e[5] = char(5000 >> 8);
+            return e;
+        };
+        ok = _session.setZoneEffects(0, entry(EffectPerKey, 127)) && _session.setZoneEffects(1, entry(EffectReactiveSimple, 255)) && ok;
+        ok = sendZones(QVector<bool>(leds, false)) && _session.setEffect(EffectMixed) && ok;
+        _audio.start();
+        _animationTimer.setInterval(MusicFrameMs);
+    }
+    if (!ok) {
+        stopAnimation();
+        return false;
+    }
+    _sinceFrame.start();
+    _animationTimer.start();
+    return true;
+}
+
+void KeychronKeyboard::stopAnimation(bool restore)
+{
+    _animationTimer.stop();
+    _audio.stop();
+    if (_running == Animation::None)
+        return;
+    _running = Animation::None;
+    if (!_dev.isOpen())
+        return;
+    bool ok = !restore || restoreLighting();
+    ok = _session.setCanvas(_canvas) && ok;
+    if (ok)
+        QSettings().remove(settingsGroup() + QStringLiteral("-backup"));
+    else
+        qCWarning(lcPd) << "keychron: could not restore the lighting";
+    if (_savePending)
+        _saveTimer.start();
+}
+
+void KeychronKeyboard::tick()
+{
+    if (_running == Animation::Ripple) {
+        scanKeys();
+        if (_sinceFrame.elapsed() >= RippleFrameMs)
+            drawRipple();
+    } else if (_running == Animation::Music) {
+        drawMusic();
+    }
+}
+
+void KeychronKeyboard::scanKeys()
+{
+    const auto keys = _session.matrix();
+    if (!keys)
+        return;
+    if (_keys.size() == keys->size()) {
+        for (int row = 0; row < MatrixRows; ++row) {
+            for (int col = 0; col < MatrixColumns; ++col) {
+                const int index = row * MatrixRowBytes + MatrixRowBytes - 1 - col / 8;
+                const uint8_t mask = uint8_t(1u << (col % 8));
+                if (!(uint8_t(keys->at(index)) & mask) || (uint8_t(_keys.at(index)) & mask))
+                    continue;
+                if (const int led = _matrixLeds[row][col]; led >= 0 && led < _positions.size())
+                    _ripples.press(_positions[led], _rippleStyle);
+            }
+        }
+    }
+    _keys = *keys;
+}
+
+void KeychronKeyboard::drawRipple()
+{
+    const float seconds = std::min(0.1f, float(_sinceFrame.restart()) / 1000.0f);
+    if (!_ripples.active())
+        return;
+    _ripples.advance(seconds, _rippleStyle);
+    sendColors(_ripples.render(_positions, _rippleStyle));
+}
+
+void KeychronKeyboard::drawMusic()
+{
+    const float seconds = std::min(0.1f, float(_sinceFrame.restart()) / 1000.0f);
+    const auto levels = _analyzer.process(_audio.bands(spectrum::Columns));
+    MusicFrame frame;
+    if (_musicStyle == StyleByEffect || _musicStyle == StylePulse) {
+        spectrum::Palette palette;
+        palette.rainbow = _musicStyle == StylePulse || !effectHasColor(_lighting.effect);
+        const QColor c = QColor::fromHsvF(float(_lighting.hue) / 256.0f, float(_lighting.saturation) / 255.0f, 1.0f);
+        palette.red = c.redF();
+        palette.green = c.greenF();
+        palette.blue = c.blueF();
+        const spectrum::Scene scene = _musicStyle == StylePulse ? spectrum::Scene::Pulse : sceneForEffect(_lighting.effect);
+        const spectrum::Reaction reaction{float(_musicDepth) / 100.0f, _musicTempo, _musicInvert};
+        frame = sceneFrame(_scenes.render(levels, scene, palette, 1.0f, seconds, reaction), _positions, scene, _musicInvert);
+    } else {
+        QVector<float> scaled = levels;
+        for (float &l : scaled)
+            l *= float(_musicDepth) / 100.0f;
+        const auto style = _musicStyle == 1 ? spectrum::Style::Rainbow : spectrum::Style::Bars;
+        frame = barsFrame(spectrum::frame(scaled, style, 1.0f, _tick++, 0.08f, _musicInvert), _positions, _musicInvert);
+    }
+    if (sendColors(frame.colors) && sendZones(frame.lit))
+        sendLevel(frame.level);
+}
+
+bool KeychronKeyboard::sendColors(const QVector<KeyColor> &colors)
+{
+    constexpr int Chunk = 9;
+    for (int first = 0; first < colors.size(); first += Chunk) {
+        const auto part = colors.mid(first, Chunk);
+        if (_sentColors.size() == colors.size() && _sentColors.mid(first, Chunk) == part)
+            continue;
+        QByteArray hsv;
+        for (const KeyColor &c : part) {
+            hsv.append(char(c.hue));
+            hsv.append(char(c.saturation));
+            hsv.append(char(255));
+        }
+        if (!_session.setKeyColors(first, hsv)) {
+            _sentColors.clear();
+            return false;
+        }
+    }
+    _sentColors = colors;
+    return true;
+}
+
+bool KeychronKeyboard::sendZones(const QVector<bool> &lit)
+{
+    constexpr int Chunk = 28;
+    QByteArray zones;
+    for (bool on : lit)
+        zones.append(char(on ? 0 : 1));
+    for (int first = 0; first < zones.size(); first += Chunk) {
+        const QByteArray part = zones.mid(first, Chunk);
+        if (_sentZones.size() == zones.size() && _sentZones.mid(first, Chunk) == part)
+            continue;
+        if (!_session.setKeyZones(first, part)) {
+            _sentZones.clear();
+            return false;
+        }
+    }
+    _sentZones = zones;
+    return true;
+}
+
+void KeychronKeyboard::sendLevel(float level)
+{
+    const int raw = std::clamp(qRound(level * float(_lighting.brightness)), 0, 255);
+    if (_sentLevel >= 0 && std::abs(raw - _sentLevel) < 2)
+        return;
+    if (_session.setBrightness(raw))
+        _sentLevel = raw;
+}
+
+QString KeychronKeyboard::applyAnimation(QJsonObject &change)
+{
+    bool touched = false;
+    const auto take = [&change, &touched](const char *key) -> std::optional<QJsonValue> {
+        const QString k = QLatin1String(key);
+        if (!change.contains(k))
+            return std::nullopt;
+        touched = true;
+        return change.take(k);
+    };
+    const auto takeColor = [&take](const char *key, QColor &target) {
+        if (const auto v = take(key)) {
+            if (const QColor c(v->toString()); c.isValid())
+                target = c;
+        }
+    };
+    takeColor("rippleBackground", _rippleStyle.background);
+    takeColor("rippleColor", _rippleStyle.color);
+    if (const auto v = take("rippleRainbow"))
+        _rippleStyle.rainbow = v->toBool();
+    if (const auto v = take("rippleSpeed"))
+        _rippleStyle.speed = std::clamp(v->toInt(), 0, 100);
+    if (const auto v = take("musicStyle"))
+        _musicStyle = std::clamp(v->toInt(), 0, StyleByEffect);
+    if (const auto v = take("musicDepth"))
+        _musicDepth = std::clamp(v->toInt(), 10, 100);
+    if (const auto v = take("musicTempo"))
+        _musicTempo = v->toBool();
+    if (const auto v = take("musicInvert"))
+        _musicInvert = v->toBool();
+    Animation next = _wanted;
+    if (const auto v = take("ripple"))
+        next = v->toBool() ? Animation::Ripple : _wanted == Animation::Ripple ? Animation::None : _wanted;
+    if (const auto v = take("music"))
+        next = v->toBool() ? Animation::Music : _wanted == Animation::Music ? Animation::None : _wanted;
+    if (!touched)
+        return {};
+    QString error;
+    if (next != _wanted) {
+        _wanted = next;
+        stopAnimation();
+        if (_wanted != Animation::None && !startAnimation()) {
+            _wanted = Animation::None;
+            error = QStringLiteral("Write failed");
+        }
+    } else if (_running == Animation::Ripple) {
+        sendColors(_ripples.render(_positions, _rippleStyle));
+    }
+    saveAnimation();
+    return error;
+}
+
+void KeychronKeyboard::renderAnimation(QJsonArray &controls) const
+{
+    const QString lightingTab = QStringLiteral("lighting");
+    const QString musicTab = QStringLiteral("music");
+    controls.append(toggle(QStringLiteral("ripple"), lightingTab, QStringLiteral("Ripple on key press"), _running == Animation::Ripple));
+    if (_running == Animation::Ripple) {
+        controls.append(color(QStringLiteral("rippleBackground"), lightingTab, QStringLiteral("Background color"), _rippleStyle.background.name()));
+        controls.append(toggle(QStringLiteral("rippleRainbow"), lightingTab, QStringLiteral("Rainbow colors"), _rippleStyle.rainbow));
+        if (!_rippleStyle.rainbow)
+            controls.append(color(QStringLiteral("rippleColor"), lightingTab, QStringLiteral("Ripple color"), _rippleStyle.color.name()));
+        controls.append(slider(QStringLiteral("rippleSpeed"), lightingTab, QStringLiteral("Ripple speed"), _rippleStyle.speed, 0, 100, 1,
+                               QStringLiteral("%")));
+    }
+    const bool music = _running == Animation::Music;
+    controls.append(toggle(QStringLiteral("music"), musicTab, QStringLiteral("Music visualization"), music));
+    if (!music)
+        return;
+    controls.append(choice(QStringLiteral("musicStyle"), musicTab, QStringLiteral("Style"), _musicStyle,
+                           {option(StyleByEffect, QStringLiteral("By effect")), option(0, QStringLiteral("Spectrum")),
+                            option(1, QStringLiteral("Rainbow")), option(StylePulse, QStringLiteral("Pulse"))}));
+    controls.append(slider(QStringLiteral("musicDepth"), musicTab, QStringLiteral("Reaction strength"), _musicDepth, 10, 100, 10,
+                           QStringLiteral("%")));
+    if (_musicStyle >= StylePulse)
+        controls.append(toggle(QStringLiteral("musicTempo"), musicTab, QStringLiteral("Tempo follows the music"), _musicTempo));
+    controls.append(toggle(QStringLiteral("musicInvert"), musicTab, QStringLiteral("Dim to the music"), _musicInvert));
 }
