@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import QtQuick.Window
 
 import org.kde.kirigami as Kirigami
+import org.kde.ksvg as KSvg
 import org.kde.plasma.components as PlasmaComponents3
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.extras as PlasmaExtras
@@ -433,6 +434,32 @@ PlasmoidItem {
             }
             model: JSON.parse(labels)
             onModelChanged: sync()
+            delegate: PlasmaComponents3.ItemDelegate {
+                id: choiceItem
+                required property int index
+                required property string modelData
+                readonly property var bar: ListView.view ? ListView.view.PlasmaComponents3.ScrollBar.vertical : null
+                width: ListView.view ? ListView.view.width - (bar && bar.size < 1 ? bar.width : 0) : implicitWidth
+                topPadding: itemFrame.margins.top
+                leftPadding: itemFrame.margins.left
+                rightPadding: itemFrame.margins.right
+                bottomPadding: itemFrame.margins.bottom
+                highlighted: choiceBox.highlightedIndex === index
+                contentItem: PlasmaComponents3.Label {
+                    text: choiceItem.modelData
+                    elide: Text.ElideRight
+                    maximumLineCount: 1
+                }
+                background: Item {
+                    KSvg.FrameSvgItem {
+                        id: itemFrame
+                        anchors.fill: parent
+                        imagePath: "widgets/viewitem"
+                        prefix: "hover"
+                        opacity: choiceItem.highlighted || choiceItem.hovered || choiceItem.down ? 1 : 0
+                    }
+                }
+            }
             Component.onCompleted: {
                 sync()
                 popup.width = Qt.binding(() => Math.max(width, Math.min(widest.width + Kirigami.Units.gridUnit * 3, choiceRow.width)))
