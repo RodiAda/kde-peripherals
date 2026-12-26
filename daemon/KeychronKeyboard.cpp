@@ -230,7 +230,7 @@ void KeychronKeyboard::render()
     e[QStringLiteral("name")] = QString::fromLatin1(_model->name);
     e[QStringLiteral("transport")] = viaReceiver() ? QStringLiteral("dongle") : QStringLiteral("usb");
     e[QStringLiteral("online")] = _online;
-    e[QStringLiteral("untested")] = true;
+    e[QStringLiteral("untested")] = !_model->tested;
     if (_battery) {
         e[QStringLiteral("battery")] = _battery->percent;
         e[QStringLiteral("charging")] = _battery->charging;

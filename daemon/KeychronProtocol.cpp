@@ -56,9 +56,9 @@ constexpr int ZonesPerReport = 28;
 constexpr int EffectsPerReport = 3;
 
 constexpr Model Models[] = {
-    {0x0C50, "V5 Ultra 8K"},
-    {0x0C51, "V5 Ultra 8K ISO"},
-    {0x0C52, "V5 Ultra 8K JIS"},
+    {0x0C50, "V5 Ultra 8K", true},
+    {0x0C51, "V5 Ultra 8K ISO", false},
+    {0x0C52, "V5 Ultra 8K JIS", false},
 };
 
 constexpr const char *Effects[EffectCount] = {

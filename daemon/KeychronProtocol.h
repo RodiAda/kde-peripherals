@@ -40,6 +40,7 @@ constexpr int SleepMin = 60;
 struct Model {
     uint16_t product;
     const char *name;
+    bool tested;
 };
 
 const Model *findModel(uint16_t product);
