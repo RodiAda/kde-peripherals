@@ -133,8 +133,11 @@ struct Emulator {
                 d[0] = char(0xFF);
                 break;
             }
-            if (u(2) == 1)
+            if (u(2) == 1) {
                 value(brightness, 3);
+                if (set)
+                    brightness = brightness * 255 / 256;
+            }
             else if (u(2) == 2)
                 value(effect, 3);
             else if (u(2) == 3)
@@ -356,7 +359,7 @@ static void testCable()
         check(control(state, "sleep").value(QStringLiteral("value")).toInt() == 7200, "cable: sleep time");
 
         k.apply({}, {{QStringLiteral("effect"), 1}, {QStringLiteral("brightness"), 100}, {QStringLiteral("color"), QStringLiteral("#00ff00")}});
-        check(e.effect == 1 && e.brightness == 255 && e.hue == 85 && e.saturation == 255, "cable: lighting written");
+        check(e.effect == 1 && e.brightness == 254 && e.hue == 85 && e.saturation == 255, "cable: lighting written");
         check(control(state, "color").value(QStringLiteral("value")).toString() == QLatin1String("#00ff00")
                   || control(state, "color").value(QStringLiteral("value")).toString() == QLatin1String("#01ff00")
                   || control(state, "color").value(QStringLiteral("value")).toString() == QLatin1String("#02ff00"),
@@ -504,6 +507,11 @@ static void testRipple()
         check(e.zones[3 * 19 + 4] == 0 && e.zones.count('\1') > 60, "ripple: only the ring is lit on dark");
         k.apply({}, {{QStringLiteral("ripple"), false}});
         check(e.effect == 5 && e.keyType == 2 && e.colors == colors && e.zones == zones, "ripple: everything restored");
+        for (int i = 0; i < 3; ++i) {
+            k.apply({}, {{QStringLiteral("ripple"), true}});
+            k.apply({}, {{QStringLiteral("ripple"), false}});
+        }
+        check(e.brightness == 102, "ripple: brightness does not drift");
         k.apply({}, {{QStringLiteral("ripple"), true}});
         e.effect = 7;
         wait(3400);

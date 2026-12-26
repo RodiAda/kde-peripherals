@@ -236,7 +236,8 @@ bool Session::setLighting(uint8_t value, const QByteArray &data)
 
 bool Session::setBrightness(int value)
 {
-    return setLighting(RgbBrightness, bytes({std::clamp(value, 0, 255)}));
+    const int compensated = value > 0 ? std::min(value + 1, 255) : 0;
+    return setLighting(RgbBrightness, bytes({compensated}));
 }
 
 bool Session::setEffect(int effect)
