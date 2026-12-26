@@ -434,17 +434,17 @@ static void testRippleField()
     style.color = QColor(255, 0, 0);
     RippleField field;
     const KeyColor white = toKeyColor(1, 1, 1);
-    check(field.render(leds, style) == QVector<KeyColor>(18, white), "ripple: calm keyboard shows the background");
+    check(field.render(leds, style).colors == QVector<KeyColor>(18, white), "ripple: calm keyboard shows the background");
     field.press(leds[0], style);
-    auto frame = field.render(leds, style);
+    auto frame = field.render(leds, style).colors;
     check(frame[0].saturation == 255 && frame[12] == white, "ripple: flash starts on the key");
     for (int i = 0; i < 20; ++i)
         field.advance(0.025f, style);
-    frame = field.render(leds, style);
+    frame = field.render(leds, style).colors;
     check(frame[8].saturation > 200 && frame[15] == white && frame[4].saturation < 60, "ripple: the ring moved outwards");
     for (int i = 0; i < 40; ++i)
         field.advance(0.025f, style);
-    check(!field.active() && field.render(leds, style) == QVector<KeyColor>(18, white), "ripple: fades out");
+    check(!field.active() && field.render(leds, style).colors == QVector<KeyColor>(18, white), "ripple: fades out");
     check(toKeyColor(1, 0, 0) == KeyColor{0, 255} && toKeyColor(0, 1, 0) == KeyColor{85, 255} && toKeyColor(0, 0, 1) == KeyColor{171, 255},
           "colors: primary hues");
 }
@@ -455,12 +455,12 @@ static void testMusicFrames()
     QVector<float> levels(spectrum::Columns, 0.0f);
     auto lit = [&](float level) {
         levels[0] = level;
-        const auto f = barsFrame(spectrum::frame(levels, spectrum::Style::Bars, 1.0f, 0, 0.08f), leds, false);
+        const auto f = barsFrame(spectrum::frame(levels, spectrum::Style::Bars, 1.0f, 0), leds);
         return int(std::count(f.lit.begin(), f.lit.end(), true));
     };
     const int quiet = lit(0.0f);
-    check(quiet > 5 && quiet < 20, "music: only the bottom row is lit in silence");
-    check(lit(1.0f) > quiet, "music: bars light more keys");
+    check(quiet == 0, "music: dark in silence");
+    check(lit(1.0f) > 3 && lit(1.0f) < 12, "music: one loud band lights one column");
     spectrum::SceneRenderer scenes;
     const QByteArray rgb = scenes.render(QVector<float>(spectrum::Columns, 1.0f), spectrum::Scene::Pulse, {}, 1.0f, 0.04f);
     const auto pulse = sceneFrame(rgb, leds, spectrum::Scene::Pulse, false);
@@ -493,6 +493,15 @@ static void testRipple()
         check(e.brightness == 102, "ripple: brightness still works");
         wait(1500);
         check(e.colors == calm, "ripple: returns to the background while the key is held");
+        k.apply({}, {{QStringLiteral("rippleDark"), true}});
+        check(e.effect == EffectMixed && e.zones.count('\1') == 97, "ripple: dark background");
+        wait(60);
+        {
+            const std::lock_guard guard(e.lock);
+            e.keys[3 * 3 + 2] = char(1 << 4);
+        }
+        wait(90);
+        check(e.zones[3 * 19 + 4] == 0 && e.zones.count('\1') > 60, "ripple: only the ring is lit on dark");
         k.apply({}, {{QStringLiteral("ripple"), false}});
         check(e.effect == 5 && e.keyType == 2 && e.colors == colors && e.zones == zones, "ripple: everything restored");
         k.apply({}, {{QStringLiteral("ripple"), true}});
@@ -506,6 +515,7 @@ static void testRipple()
 
 static void testInterrupted()
 {
+    QSettings().remove(QStringLiteral("keychron-0c50/rippleDark"));
     Emulator e;
     const QByteArray colors = e.colors;
     {

@@ -827,3 +827,6 @@ msgstr "Цвет ряби"
 
 msgid "Ripple speed"
 msgstr "Скорость ряби"
+
+msgid "Dark background"
+msgstr "Чёрный фон"

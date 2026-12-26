@@ -287,6 +287,7 @@ PlasmoidItem {
         case "Ripple on key press": return i18n("Ripple on key press")
         case "Background color": return i18n("Background color")
         case "Ripple color": return i18n("Ripple color")
+        case "Dark background": return i18n("Dark background")
         case "Ripple speed": return i18n("Ripple speed")
         case "Scroll wheel": return i18n("Scroll wheel")
         case "Ratchet": return i18n("Ratchet")

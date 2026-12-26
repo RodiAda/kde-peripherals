@@ -26,6 +26,7 @@ struct RippleStyle {
     QColor background = Qt::white;
     QColor color = QColor(255, 72, 0);
     bool rainbow = true;
+    bool dark = false;
     int speed = 50;
 };
 
@@ -36,7 +37,11 @@ public:
     void advance(float seconds, const RippleStyle &style);
     bool active() const { return !_rings.isEmpty(); }
     void clear() { _rings.clear(); }
-    QVector<KeyColor> render(const QVector<LedPosition> &leds, const RippleStyle &style) const;
+    struct Frame {
+        QVector<KeyColor> colors;
+        QVector<bool> lit;
+    };
+    Frame render(const QVector<LedPosition> &leds, const RippleStyle &style) const;
 
 private:
     struct Ring {
@@ -57,7 +62,8 @@ struct MusicFrame {
 };
 
 spectrum::Scene sceneForEffect(int effect);
-MusicFrame barsFrame(const QByteArray &rgb, const QVector<LedPosition> &leds, bool inverted);
+QVector<float> sharpen(const QVector<float> &levels, float depth);
+MusicFrame barsFrame(const QByteArray &rgb, const QVector<LedPosition> &leds);
 MusicFrame sceneFrame(const QByteArray &rgb, const QVector<LedPosition> &leds, spectrum::Scene scene, bool inverted);
 
 }

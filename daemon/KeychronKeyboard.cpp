@@ -6,6 +6,7 @@
 #include <QThread>
 
 #include <algorithm>
+#include <utility>
 
 #include "Log.h"
 
@@ -368,9 +369,14 @@ QString KeychronKeyboard::settingsGroup() const
     return QStringLiteral("keychron-%1").arg(_node.product, 4, 16, QLatin1Char('0'));
 }
 
+bool KeychronKeyboard::usesZones() const
+{
+    return _running == Animation::Music || (_running == Animation::Ripple && _rippleStyle.dark);
+}
+
 int KeychronKeyboard::animationEffect() const
 {
-    return _running == Animation::Music ? EffectMixed : EffectPerKey;
+    return usesZones() ? EffectMixed : EffectPerKey;
 }
 
 void KeychronKeyboard::loadAnimation()
@@ -385,6 +391,7 @@ void KeychronKeyboard::loadAnimation()
     _rippleStyle.background = QColor(s.value(QStringLiteral("rippleBackground"), QStringLiteral("#ffffff")).toString());
     _rippleStyle.color = QColor(s.value(QStringLiteral("rippleColor"), QStringLiteral("#ff4800")).toString());
     _rippleStyle.rainbow = s.value(QStringLiteral("rippleRainbow"), true).toBool();
+    _rippleStyle.dark = s.value(QStringLiteral("rippleDark"), false).toBool();
     _rippleStyle.speed = std::clamp(s.value(QStringLiteral("rippleSpeed"), 50).toInt(), 0, 100);
     _musicStyle = std::clamp(s.value(QStringLiteral("musicStyle"), 0).toInt(), 0, StyleByEffect);
     _musicDepth = std::clamp(s.value(QStringLiteral("musicDepth"), 100).toInt(), 10, 100);
@@ -402,6 +409,7 @@ void KeychronKeyboard::saveAnimation()
     s.setValue(QStringLiteral("rippleBackground"), _rippleStyle.background.name());
     s.setValue(QStringLiteral("rippleColor"), _rippleStyle.color.name());
     s.setValue(QStringLiteral("rippleRainbow"), _rippleStyle.rainbow);
+    s.setValue(QStringLiteral("rippleDark"), _rippleStyle.dark);
     s.setValue(QStringLiteral("rippleSpeed"), _rippleStyle.speed);
     s.setValue(QStringLiteral("musicStyle"), _musicStyle);
     s.setValue(QStringLiteral("musicDepth"), _musicDepth);
@@ -497,10 +505,7 @@ bool KeychronKeyboard::startAnimation()
     _keys.clear();
     _ripples.clear();
     bool ok = _session.setKeyType(TypeSolid);
-    if (_running == Animation::Ripple) {
-        ok = sendColors(_ripples.render(_positions, _rippleStyle)) && _session.setEffect(EffectPerKey) && ok;
-        _animationTimer.setInterval(KeyScanMs);
-    } else {
+    if (usesZones()) {
         const auto entry = [](int effect, int speed) {
             QByteArray e(EffectsPerZone * EffectEntrySize, '\0');
             e[0] = char(effect);
@@ -511,9 +516,12 @@ bool KeychronKeyboard::startAnimation()
         };
         ok = _session.setZoneEffects(0, entry(EffectPerKey, 127)) && _session.setZoneEffects(1, entry(EffectReactiveSimple, 255)) && ok;
         ok = sendZones(QVector<bool>(leds, false)) && _session.setEffect(EffectMixed) && ok;
-        _audio.start();
-        _animationTimer.setInterval(MusicFrameMs);
+    } else {
+        ok = sendRipple() && _session.setEffect(EffectPerKey) && ok;
     }
+    if (_running == Animation::Music)
+        _audio.start();
+    _animationTimer.setInterval(_running == Animation::Music ? MusicFrameMs : KeyScanMs);
     if (!ok) {
         stopAnimation();
         return false;
@@ -579,7 +587,13 @@ void KeychronKeyboard::drawRipple()
     if (!_ripples.active())
         return;
     _ripples.advance(seconds, _rippleStyle);
-    sendColors(_ripples.render(_positions, _rippleStyle));
+    sendRipple();
+}
+
+bool KeychronKeyboard::sendRipple()
+{
+    const RippleField::Frame frame = _ripples.render(_positions, _rippleStyle);
+    return sendColors(frame.colors) && (!usesZones() || sendZones(frame.lit));
 }
 
 void KeychronKeyboard::drawMusic()
@@ -598,11 +612,9 @@ void KeychronKeyboard::drawMusic()
         const spectrum::Reaction reaction{float(_musicDepth) / 100.0f, _musicTempo, _musicInvert};
         frame = sceneFrame(_scenes.render(levels, scene, palette, 1.0f, seconds, reaction), _positions, scene, _musicInvert);
     } else {
-        QVector<float> scaled = levels;
-        for (float &l : scaled)
-            l *= float(_musicDepth) / 100.0f;
+        const QVector<float> scaled = sharpen(levels, float(_musicDepth) / 100.0f);
         const auto style = _musicStyle == 1 ? spectrum::Style::Rainbow : spectrum::Style::Bars;
-        frame = barsFrame(spectrum::frame(scaled, style, 1.0f, _tick++, 0.08f, _musicInvert), _positions, _musicInvert);
+        frame = barsFrame(spectrum::frame(scaled, style, 1.0f, _tick++, 0.0f, _musicInvert), _positions);
     }
     if (sendColors(frame.colors) && sendZones(frame.lit))
         sendLevel(frame.level);
@@ -678,6 +690,9 @@ QString KeychronKeyboard::applyAnimation(QJsonObject &change)
     takeColor("rippleColor", _rippleStyle.color);
     if (const auto v = take("rippleRainbow"))
         _rippleStyle.rainbow = v->toBool();
+    const bool wasDark = _rippleStyle.dark;
+    if (const auto v = take("rippleDark"))
+        _rippleStyle.dark = v->toBool();
     if (const auto v = take("rippleSpeed"))
         _rippleStyle.speed = std::clamp(v->toInt(), 0, 100);
     if (const auto v = take("musicStyle"))
@@ -696,15 +711,18 @@ QString KeychronKeyboard::applyAnimation(QJsonObject &change)
     if (!touched)
         return {};
     QString error;
-    if (next != _wanted) {
-        _wanted = next;
+    const bool backgroundChanged = _rippleStyle.dark != wasDark && _running == Animation::Ripple;
+    if (next != _wanted || backgroundChanged) {
+        std::swap(_wanted, next);
+        const bool dark = std::exchange(_rippleStyle.dark, wasDark);
         stopAnimation();
+        _rippleStyle.dark = dark;
         if (_wanted != Animation::None && !startAnimation()) {
             _wanted = Animation::None;
             error = QStringLiteral("Write failed");
         }
     } else if (_running == Animation::Ripple) {
-        sendColors(_ripples.render(_positions, _rippleStyle));
+        sendRipple();
     }
     saveAnimation();
     return error;
@@ -716,7 +734,9 @@ void KeychronKeyboard::renderAnimation(QJsonArray &controls) const
     const QString musicTab = QStringLiteral("music");
     controls.append(toggle(QStringLiteral("ripple"), lightingTab, QStringLiteral("Ripple on key press"), _running == Animation::Ripple));
     if (_running == Animation::Ripple) {
-        controls.append(color(QStringLiteral("rippleBackground"), lightingTab, QStringLiteral("Background color"), _rippleStyle.background.name()));
+        controls.append(toggle(QStringLiteral("rippleDark"), lightingTab, QStringLiteral("Dark background"), _rippleStyle.dark));
+        if (!_rippleStyle.dark)
+            controls.append(color(QStringLiteral("rippleBackground"), lightingTab, QStringLiteral("Background color"), _rippleStyle.background.name()));
         controls.append(toggle(QStringLiteral("rippleRainbow"), lightingTab, QStringLiteral("Rainbow colors"), _rippleStyle.rainbow));
         if (!_rippleStyle.rainbow)
             controls.append(color(QStringLiteral("rippleColor"), lightingTab, QStringLiteral("Ripple color"), _rippleStyle.color.name()));

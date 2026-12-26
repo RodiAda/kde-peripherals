@@ -41,10 +41,12 @@ private:
     bool loadLayout();
     bool startAnimation();
     void stopAnimation(bool restoreLighting = true);
+    bool usesZones() const;
     int animationEffect() const;
     void tick();
     void scanKeys();
     void drawRipple();
+    bool sendRipple();
     void drawMusic();
     bool sendColors(const QVector<keychron::KeyColor> &colors);
     bool sendZones(const QVector<bool> &lit);

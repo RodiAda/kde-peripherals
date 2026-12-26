@@ -14,6 +14,7 @@ constexpr float RingLife = 1.28f;
 constexpr float RingDecay = 1.1f;
 constexpr float FlashLife = 0.6f;
 constexpr int MaxRings = 8;
+constexpr float DarkRingLevel = 0.55f;
 constexpr float GoldenAngle = 0.618034f;
 
 struct Point {
@@ -129,11 +130,10 @@ void RippleField::advance(float seconds, const RippleStyle &style)
     _rings.removeIf([](const Ring &ring) { return ring.age >= RingLife; });
 }
 
-QVector<KeyColor> RippleField::render(const QVector<LedPosition> &leds, const RippleStyle &style) const
+RippleField::Frame RippleField::render(const QVector<LedPosition> &leds, const RippleStyle &style) const
 {
     const float base[3] = {style.background.redF(), style.background.greenF(), style.background.blueF()};
-    QVector<KeyColor> result;
-    result.reserve(leds.size());
+    Frame result;
     for (const LedPosition &led : leds) {
         float level = 0.0f;
         const Ring *strongest = nullptr;
@@ -151,13 +151,22 @@ QVector<KeyColor> RippleField::render(const QVector<LedPosition> &leds, const Ri
         }
         float rgb[3] = {base[0], base[1], base[2]};
         if (strongest) {
-            const float mix = std::pow(level, 0.6f);
+            const float mix = style.dark ? 1.0f : std::pow(level, 0.6f);
             const float target[3] = {strongest->color.redF(), strongest->color.greenF(), strongest->color.blueF()};
             for (int c = 0; c < 3; ++c)
                 rgb[c] += (target[c] - rgb[c]) * mix;
         }
-        result.append(toKeyColor(rgb[0], rgb[1], rgb[2]));
+        result.colors.append(toKeyColor(rgb[0], rgb[1], rgb[2]));
+        result.lit.append(level >= DarkRingLevel);
     }
+    return result;
+}
+
+QVector<float> sharpen(const QVector<float> &levels, float depth)
+{
+    QVector<float> result = levels;
+    for (float &level : result)
+        level = std::pow(std::clamp(level, 0.0f, 1.0f), 1.6f) * depth;
     return result;
 }
 
@@ -172,20 +181,20 @@ spectrum::Scene sceneForEffect(int effect)
     return spectrum::Scene::Wave;
 }
 
-static MusicFrame threshold(const QByteArray &rgb, const QVector<LedPosition> &leds, float limit, bool keepBottomRow)
+static MusicFrame threshold(const QByteArray &rgb, const QVector<LedPosition> &leds, float limit)
 {
     MusicFrame frame;
     const QVector<int> slots_ = slotsFor(leds);
     for (int slot : slots_) {
         frame.colors.append(toKeyColor(channel(rgb, slot, 0), channel(rgb, slot, 1), channel(rgb, slot, 2)));
-        frame.lit.append(peak(rgb, slot) >= limit || (keepBottomRow && slot % spectrum::Rows == spectrum::Rows - 1));
+        frame.lit.append(peak(rgb, slot) >= limit);
     }
     return frame;
 }
 
-MusicFrame barsFrame(const QByteArray &rgb, const QVector<LedPosition> &leds, bool inverted)
+MusicFrame barsFrame(const QByteArray &rgb, const QVector<LedPosition> &leds)
 {
-    return threshold(rgb, leds, inverted ? 0.5f : 0.35f, !inverted);
+    return threshold(rgb, leds, 0.5f);
 }
 
 MusicFrame sceneFrame(const QByteArray &rgb, const QVector<LedPosition> &leds, spectrum::Scene scene, bool inverted)
@@ -200,11 +209,11 @@ MusicFrame sceneFrame(const QByteArray &rgb, const QVector<LedPosition> &leds, s
             high = std::max(high, v);
             ++count;
         }
-        MusicFrame frame = threshold(rgb, leds, scene == spectrum::Scene::Pulse ? 0.0f : encoded(0.2f), false);
+        MusicFrame frame = threshold(rgb, leds, scene == spectrum::Scene::Pulse ? 0.0f : encoded(0.45f));
         frame.level = std::max(0.15f, scene == spectrum::Scene::Pulse ? high : std::min(1.0f, 1.5f * sum / float(count)));
         return frame;
     }
-    return threshold(rgb, leds, encoded(inverted || scene == spectrum::Scene::Ripples ? 0.55f : 0.4f), false);
+    return threshold(rgb, leds, encoded(inverted || scene == spectrum::Scene::Ripples ? 0.6f : 0.45f));
 }
 
 }
