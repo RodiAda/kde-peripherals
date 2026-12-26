@@ -30,7 +30,8 @@ Devices marked untested show a banner in the widget with a link to report how th
   Bluetooth the keyboard cannot be configured.
 * **Keychron Ultra 8K**: settings are read back from the keyboard. Lighting is shown as changed on the keyboard
   itself within seconds over the cable; over the receiver it is only read when the keyboard wakes up, to save its
-  battery. Stock firmware reports the battery level over Bluetooth only, where Plasma shows it by itself. Key
+  battery. Stock firmware reports the battery level over Bluetooth only, where Plasma shows it by itself; with firmware
+  that includes [Keychron/zmk#15](https://github.com/Keychron/zmk/pull/15) it is shown over the cable and the receiver too. Key
   mapping and macros are left to Keychron Launcher; reset, bootloader and firmware commands are never sent.
 * **Keychron receiver**: the Ultra-Link 8K passes settings on only with its own firmware 0.1.6 or newer; 0.1.4 has no
   interface for it and the keyboard does not appear in the widget. Update the receiver in Keychron Launcher.

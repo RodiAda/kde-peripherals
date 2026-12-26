@@ -16,6 +16,7 @@ namespace {
 
 constexpr int MaxPerOwner = 8;
 constexpr int IdleExitMs = 60000;
+constexpr int DeviceReadyMs = 1000;
 constexpr uint8_t BatteryReport = 2;
 
 bool writeEvent(int fd, const uhid_event &ev)
@@ -173,6 +174,10 @@ void BatteryHelper::Set(const QString &id, const QString &name, const QString &k
             return;
         }
         it = _batteries.insert(k, battery);
+        QTimer::singleShot(DeviceReadyMs, this, [this, weak = std::weak_ptr<Battery>(battery)] {
+            if (const auto ready = weak.lock())
+                sendLevel(*ready);
+        });
     }
     (*it)->percent = uint8_t(std::clamp(percent, 0, 100));
     (*it)->charging = charging;
