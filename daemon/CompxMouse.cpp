@@ -201,9 +201,12 @@ Codec CompxMouse::codec() const
 const CompxMouse::Model *CompxMouse::findModel() const
 {
     static const Model models[] = {
-        {2, 54, "MAD R+", Codec::Paw3395},       {2, 49, "MAD R", Codec::Paw3395},
-        {2, 47, "MAD R Major", Codec::Paw3950},  {2, 55, "MAD R Major+", Codec::Paw3950},
-        {2, 133, "MAD R", Codec::Paw3950Ultra},
+        {2, 54, "MADLIONS", "MAD R+", Codec::Paw3395},
+        {2, 49, "MADLIONS", "MAD R", Codec::Paw3395},
+        {2, 47, "MADLIONS", "MAD R Major", Codec::Paw3950},
+        {2, 55, "MADLIONS", "MAD R Major+", Codec::Paw3950},
+        {2, 133, "MADLIONS", "MAD R", Codec::Paw3950Ultra},
+        {1, 87, "ATK", "X1 V2 Ultra Max", Codec::Paw3950},
     };
     for (const Model &m : models) {
         if (m.cid == _cid && m.mid == _mid)
@@ -297,7 +300,7 @@ QJsonObject CompxMouse::entryBase() const
     QJsonObject e;
     e[QStringLiteral("id")] = QStringLiteral("compx:") + _node.physicalKey();
     e[QStringLiteral("kind")] = QStringLiteral("mouse");
-    e[QStringLiteral("vendor")] = _model ? QStringLiteral("MADLIONS") : QStringLiteral("ATK");
+    e[QStringLiteral("vendor")] = _model ? QString::fromLatin1(_model->vendor) : QStringLiteral("ATK");
     e[QStringLiteral("name")] = _model ? QString::fromLatin1(_model->name)
                                        : (_cid ? QStringLiteral("Compx mouse %1:%2").arg(_cid).arg(_mid)
                                                : _node.name);

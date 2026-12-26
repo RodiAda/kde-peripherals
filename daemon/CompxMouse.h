@@ -26,6 +26,7 @@ private:
     struct Model {
         uint8_t cid;
         uint8_t mid;
+        const char *vendor;
         const char *name;
         compx::Codec codec;
     };

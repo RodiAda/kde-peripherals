@@ -10,7 +10,7 @@ Windows or web software.
 | Device | Connection | Features | Status |
 |---|---|---|---|
 | MADLIONS MAD R+ (Compx chip, `373b:1040` MAD 8K dongle) | 2.4 GHz dongle | battery, voltage, DPI stages, polling rate up to 8 kHz, lift-off distance, sensor mode, motion sync, angle snapping, ripple control, sensor angle, debounce, button mapping, sleep timeout, long-distance mode, DPI indicator | tested |
-| MAD R, MAD R Major, MAD R Major+ and other ATK/Compx mice | 2.4 GHz dongle | same protocol | untested |
+| MAD R, MAD R Major, MAD R Major+, ATK X1 V2 Ultra Max and other ATK/Compx mice | 2.4 GHz dongle | same protocol | untested |
 | Royal Kludge RK96 RGB (`258a:0089`) | USB cable | lighting effect, brightness, speed, colour, rainbow mode, lighting timeout, music visualization (follow the effect, spectrum, rainbow, pulse; reaction strength, tempo, inverted) | tested |
 | Keychron V5 Ultra 8K (`3434:0c50`, ISO `0c51`, JIS `0c52`) | USB cable, Ultra-Link 8K receiver (`3434:d028`) | lighting effect, brightness, speed, colour, ripple on key press, music visualization, polling rate up to 8 kHz, press and release debounce, lighting and sleep timeouts | ANSI over the cable and the receiver: tested; ISO and JIS untested |
 | Xbox, Steam Controller, DualSense and other gamepads | Bluetooth, receiver, USB | battery and connection state from the kernel (power_supply) or BlueZ, disconnect button for Bluetooth controllers | Xbox Wireless Controller over Bluetooth: untested |
