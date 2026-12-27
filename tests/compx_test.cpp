@@ -1,7 +1,9 @@
 #include <QCoreApplication>
 
 #include <cstdio>
+#include <cstring>
 
+#include "CompxModelNames.h"
 #include "CompxProtocol.h"
 
 using namespace compx;
@@ -70,6 +72,15 @@ int main()
     check(pollingRateFromCode(0x20) == 4000 && pollingRateCode(8000) == 0x40, "polling codes");
     check(unpair(bytes({0x20, 0x35}), 0) == 0x20 && !unpair(bytes({0x20, 0x36}), 0), "pair crc");
     check(pair(1) == bytes({0x01, 0x54}) && pair(0) == bytes({0x00, 0x55}) && pair(0xFB) == bytes({0xFB, 0x5A}), "pair bytes");
+
+    auto named = [](int cid, int mid, const char *vendor, const char *name) {
+        const ModelName *n = findModelName(uint8_t(cid), uint8_t(mid));
+        return n && !std::strcmp(n->vendor, vendor) && !std::strcmp(n->name, name);
+    };
+    check(named(1, 87, "ATK", "X1 Ultra Max 2.0"), "ATK model name");
+    check(named(2, 54, "MADLIONS", "MAD R+"), "MADLIONS model name");
+    check(named(2, 114, "VXE", "R1 Ultra"), "VXE model name");
+    check(!findModelName(1, 84) && !findModelName(0, 0), "models without a name");
 
     if (failures == 0)
         std::printf("compx: all tests passed\n");

@@ -6,6 +6,7 @@
 
 #include <memory>
 
+#include "CompxModelNames.h"
 #include "CompxProtocol.h"
 #include "Device.h"
 
@@ -29,6 +30,7 @@ private:
         const char *vendor;
         const char *name;
         compx::Codec codec;
+        bool tested;
     };
 
     std::optional<QByteArray> transact(uint8_t command, uint16_t address = 0, uint8_t length = 0,
@@ -45,6 +47,7 @@ private:
     void remember();
     void recall();
     const Model *findModel() const;
+    const compx::ModelName *listedName() const;
     QJsonObject entryBase() const;
     QString applyChange(const QJsonObject &change);
 

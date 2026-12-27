@@ -14,6 +14,7 @@ add_library(peripherals-core STATIC
     daemon/Device.cpp
     daemon/Log.cpp
     daemon/Registry.cpp
+    daemon/CompxModelNames.cpp
     daemon/CompxProtocol.cpp
     daemon/CompxMouse.cpp
     daemon/HidppProtocol.cpp

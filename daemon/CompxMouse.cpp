@@ -201,18 +201,23 @@ Codec CompxMouse::codec() const
 const CompxMouse::Model *CompxMouse::findModel() const
 {
     static const Model models[] = {
-        {2, 54, "MADLIONS", "MAD R+", Codec::Paw3395},
-        {2, 49, "MADLIONS", "MAD R", Codec::Paw3395},
-        {2, 47, "MADLIONS", "MAD R Major", Codec::Paw3950},
-        {2, 55, "MADLIONS", "MAD R Major+", Codec::Paw3950},
-        {2, 133, "MADLIONS", "MAD R", Codec::Paw3950Ultra},
-        {1, 87, "ATK", "X1 Ultra Max 2.0", Codec::Paw3950},
+        {2, 54, "MADLIONS", "MAD R+", Codec::Paw3395, true},
+        {2, 49, "MADLIONS", "MAD R", Codec::Paw3395, false},
+        {2, 47, "MADLIONS", "MAD R Major", Codec::Paw3950, false},
+        {2, 55, "MADLIONS", "MAD R Major+", Codec::Paw3950, false},
+        {2, 133, "MADLIONS", "MAD R+", Codec::Paw3950Ultra, false},
+        {1, 87, "ATK", "X1 Ultra Max 2.0", Codec::Paw3950, true},
     };
     for (const Model &m : models) {
         if (m.cid == _cid && m.mid == _mid)
             return &m;
     }
     return nullptr;
+}
+
+const ModelName *CompxMouse::listedName() const
+{
+    return _node.hasUsagePage(0xFF04) ? findModelName(_cid, _mid) : nullptr;
 }
 
 void CompxMouse::recall()
@@ -300,13 +305,15 @@ QJsonObject CompxMouse::entryBase() const
     QJsonObject e;
     e[QStringLiteral("id")] = QStringLiteral("compx:") + _node.physicalKey();
     e[QStringLiteral("kind")] = QStringLiteral("mouse");
-    e[QStringLiteral("vendor")] = _model ? QString::fromLatin1(_model->vendor) : QStringLiteral("ATK");
-    e[QStringLiteral("name")] = _model ? QString::fromLatin1(_model->name)
-                                       : (_cid ? QStringLiteral("Compx mouse %1:%2").arg(_cid).arg(_mid)
-                                               : _node.name);
+    const ModelName *listed = _model ? nullptr : listedName();
+    e[QStringLiteral("vendor")] = QString::fromLatin1(_model ? _model->vendor : listed ? listed->vendor : "ATK");
+    if (_model || listed)
+        e[QStringLiteral("name")] = QString::fromLatin1(_model ? _model->name : listed->name);
+    else
+        e[QStringLiteral("name")] = _cid ? QStringLiteral("Compx mouse %1:%2").arg(_cid).arg(_mid) : _node.name;
     e[QStringLiteral("transport")] = QStringLiteral("dongle");
     e[QStringLiteral("online")] = _online;
-    e[QStringLiteral("untested")] = _cid != 0 && (!_model || _model->mid != 54);
+    e[QStringLiteral("untested")] = _cid != 0 && (!_model || !_model->tested);
     e[QStringLiteral("bridgeBattery")] = _cid != 0;
     if (_battery >= 0) {
         e[QStringLiteral("battery")] = _battery;
