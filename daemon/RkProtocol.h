@@ -11,6 +11,13 @@ constexpr uint8_t ReportId = 0x0A;
 constexpr int ReportSize = 65;
 constexpr int ChunkSize = 62;
 
+struct Model {
+    uint16_t product;
+    const char *name;
+};
+
+const Model *findModel(uint16_t product);
+
 struct Lighting {
     int mode = 17;
     int speed = 3;

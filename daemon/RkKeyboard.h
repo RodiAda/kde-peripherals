@@ -28,6 +28,7 @@ private:
     void startMusic();
     void stopMusic();
     void musicFrame();
+    bool tested() const { return _node.product == 0x0089; }
 
     Hidraw _dev;
     rk::Lighting _lighting;

@@ -18,8 +18,12 @@ public:
     QString node() const { return _node.node; }
     const HidrawInfo &info() const { return _node; }
 
+    static bool changesAllowed(const QString &id);
+    static void allowChanges(const QString &id, bool allowed);
+
 public Q_SLOTS:
     virtual void start() = 0;
+    void submit(const QString &id, const QJsonObject &change);
     virtual void apply(const QString &id, const QJsonObject &change) = 0;
 
 Q_SIGNALS:
@@ -31,6 +35,7 @@ protected:
 
     HidrawInfo _node;
     QString _key;
+    QJsonArray _entries;
     QJsonArray _last;
 };
 

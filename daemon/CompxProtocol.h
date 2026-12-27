@@ -13,6 +13,7 @@ constexpr int PayloadSize = 16;
 constexpr int MaxData = 10;
 
 enum Command : uint8_t {
+    Identify = 0x01,
     MouseOnline = 0x03,
     Battery = 0x04,
     SetEeprom = 0x07,

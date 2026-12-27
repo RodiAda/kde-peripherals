@@ -1,5 +1,7 @@
 #include "Device.h"
 
+#include <QSettings>
+
 Device::Device(const HidrawInfo &node, QObject *parent)
     : QObject(parent)
     , _node(node)
@@ -7,12 +9,49 @@ Device::Device(const HidrawInfo &node, QObject *parent)
 {
 }
 
+static QString allowKey(const QString &id)
+{
+    return QStringLiteral("allowChanges/") + QString::fromLatin1(id.toUtf8().toHex());
+}
+
+bool Device::changesAllowed(const QString &id)
+{
+    return QSettings().value(allowKey(id), false).toBool();
+}
+
+void Device::allowChanges(const QString &id, bool allowed)
+{
+    QSettings().setValue(allowKey(id), allowed);
+}
+
 void Device::publish(const QJsonArray &entries)
 {
-    if (entries == _last)
+    _entries = entries;
+    QJsonArray shown;
+    for (const QJsonValue &v : entries) {
+        QJsonObject e = v.toObject();
+        if (e.value(QStringLiteral("lockable")).toBool())
+            e[QStringLiteral("locked")] = !changesAllowed(e.value(QStringLiteral("id")).toString());
+        shown.append(e);
+    }
+    if (shown == _last)
         return;
-    _last = entries;
-    Q_EMIT entriesChanged(entries);
+    _last = shown;
+    Q_EMIT entriesChanged(shown);
+}
+
+void Device::submit(const QString &id, const QJsonObject &change)
+{
+    if (change.contains(QStringLiteral("allowChanges"))) {
+        allowChanges(id, change.value(QStringLiteral("allowChanges")).toBool());
+        publish(_entries);
+        return;
+    }
+    for (const QJsonValue &e : std::as_const(_last)) {
+        if (e[QStringLiteral("id")].toString() == id && e[QStringLiteral("locked")].toBool())
+            return;
+    }
+    apply(id, change);
 }
 
 QJsonObject option(const QJsonValue &value, const QString &label)

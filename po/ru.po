@@ -854,3 +854,27 @@ msgstr "Разные цвета колец"
 
 msgid "Ring color"
 msgstr "Цвет колец"
+
+#: plasmoid/ui/main.qml
+msgid "Changes are turned off until you allow them, because this model has not been confirmed."
+msgstr "Изменения выключены, пока вы их не разрешите: эта модель ещё не проверена."
+
+#: plasmoid/ui/main.qml
+msgid "Changes are allowed on an unconfirmed model. Check the result in the maker's software."
+msgstr "Изменения разрешены на непроверенной модели. Сверяйте результат с программой производителя."
+
+#: plasmoid/ui/main.qml
+msgid "Allow changes"
+msgstr "Разрешить изменения"
+
+#: plasmoid/ui/main.qml
+msgid "Turn off changes"
+msgstr "Запретить изменения"
+
+#: plasmoid/ui/main.qml
+msgid "Install %1 to see and change the settings of this device here."
+msgstr "Установите %1, чтобы видеть и менять настройки этого устройства здесь."
+
+#: plasmoid/ui/main.qml
+msgid "How to install"
+msgstr "Как установить"

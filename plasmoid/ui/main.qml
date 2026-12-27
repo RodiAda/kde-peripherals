@@ -639,6 +639,7 @@ PlasmoidItem {
                     }
                 }
                 PlasmaComponents3.ToolButton {
+                    visible: dpiEditor.control.fixedStages !== true
                     icon.name: "list-remove"
                     enabled: dpiEditor.stages.length > 1
                     onClicked: {
@@ -833,6 +834,37 @@ PlasmoidItem {
 
                 Kirigami.InlineMessage {
                     Layout.fillWidth: true
+                    visible: !!content.device && content.device.lockable === true
+                    type: content.device && content.device.locked ? Kirigami.MessageType.Information : Kirigami.MessageType.Warning
+                    text: content.device && content.device.locked
+                        ? i18n("Changes are turned off until you allow them, because this model has not been confirmed.")
+                        : i18n("Changes are allowed on an unconfirmed model. Check the result in the maker's software.")
+                    actions: [
+                        Kirigami.Action {
+                            text: content.device && content.device.locked ? i18n("Allow changes") : i18n("Turn off changes")
+                            icon.name: content.device && content.device.locked ? "unlock" : "lock"
+                            onTriggered: root.applyKey(content.device, "allowChanges", content.device.locked === true)
+                        }
+                    ]
+                }
+
+                Kirigami.InlineMessage {
+                    Layout.fillWidth: true
+                    visible: !!content.device && !!content.device.setupService
+                    type: Kirigami.MessageType.Information
+                    text: content.device && content.device.setupService
+                        ? i18n("Install %1 to see and change the settings of this device here.", content.device.setupService) : ""
+                    actions: [
+                        Kirigami.Action {
+                            text: i18n("How to install")
+                            icon.name: "download"
+                            onTriggered: Qt.openUrlExternally(content.device.setupUrl)
+                        }
+                    ]
+                }
+
+                Kirigami.InlineMessage {
+                    Layout.fillWidth: true
                     visible: !!content.device && content.device.online === false
                     type: Kirigami.MessageType.Information
                     text: !content.device ? ""
@@ -908,6 +940,7 @@ PlasmoidItem {
                                 }
                                 Component.onCompleted: syncControl()
                                 active: controlJson.length > 0
+                                enabled: !content.device || content.device.locked !== true
                                 Layout.fillWidth: true
                                 sourceComponent: {
                                     switch (type) {

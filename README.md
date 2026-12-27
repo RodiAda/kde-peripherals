@@ -12,10 +12,19 @@ Windows or web software.
 | MADLIONS MAD R+ (Compx chip, `373b:1040` MAD 8K dongle) | 2.4 GHz dongle | battery, voltage, DPI stages, polling rate up to 8 kHz, lift-off distance, sensor mode, motion sync, angle snapping, ripple control, sensor angle, debounce, button mapping, sleep timeout, long-distance mode, DPI indicator | tested |
 | ATK X1 Ultra Max 2.0 | 2.4 GHz dongle | same protocol | DPI, profile switch and battery confirmed by a user |
 | MAD R, MAD R Major, MAD R Major+ and other ATK, VXE and Compx mice, about 130 models recognized by name | 2.4 GHz dongle | same protocol | untested |
+| VXE R1, ATK Dragonfly F1, VGN F1/F2/Y2 and Dragonfly 3, Pulsar Xlite and X2 wireless, X2 CrazyLight (Compx chip, `3554`, `391d`, `3710:5406`) | 2.4 GHz dongle, USB cable | same protocol; changes are off until you allow them | untested |
 | Royal Kludge RK96 RGB (`258a:0089`) | USB cable | lighting effect, brightness, speed, colour, rainbow mode, lighting timeout, music visualization (follow the effect, spectrum, rainbow, pulse; reaction strength, tempo, inverted) | tested |
+| 64 more Royal Kludge models with the RK96 effect set (`258a`) | USB cable | lighting effect, brightness, speed, colour, lighting timeout; changes are off until you allow them | untested |
+| QMK keyboards with VIA (protocol 11 or newer) | USB cable | lighting effect, brightness, speed, colour | untested |
+| SteelSeries Aerox 3/5/9 Wireless, Prime Wireless, Prime Mini Wireless, Rival 3 Wireless | 2.4 GHz dongle, USB cable | battery | untested |
+| Razer mice and keyboards | through [OpenRazer](https://openrazer.github.io/) | battery, DPI, polling rate, brightness | untested |
+| ASUS ROG, Roccat, Glorious and wired SteelSeries mice | through [ratbagd](https://github.com/libratbag/libratbag) | DPI stages, polling rate | untested |
 | Keychron V5 Ultra 8K (`3434:0c50`, ISO `0c51`, JIS `0c52`) | USB cable, Ultra-Link 8K receiver (`3434:d028`) | lighting effect, brightness, speed, colour, ripple on key press, music visualization, polling rate up to 8 kHz, press and release debounce, lighting and sleep timeouts | ANSI over the cable and the receiver: tested; ISO and JIS untested |
 | Xbox, Steam Controller, DualSense and other gamepads | Bluetooth, receiver, USB | battery and connection state from the kernel (power_supply) or BlueZ, disconnect button for Bluetooth controllers | Xbox Wireless Controller over Bluetooth: untested |
 | Logitech HID++ 2.0 devices | Unifying, Bolt, Lightspeed receivers, Bluetooth, USB | battery, firmware, DPI, polling rate, SmartShift, wheel mode, natural scrolling, thumb wheel direction, Fn inversion, Easy-Switch channel, KDE actions on the gesture, actions, mode shift, middle, back and forward buttons, gestures | MX Master 4 over Bluetooth: tested; receivers and other models untested |
+
+When a Razer, ASUS, Roccat, Glorious or SteelSeries device needs OpenRazer or ratbagd and it is
+missing, the widget says so and links to the installation page.
 
 Devices marked untested show a banner in the widget with a link to report how they work.
 

@@ -49,6 +49,9 @@ private:
     const Model *findModel() const;
     const compx::ModelName *listedName() const;
     QJsonObject entryBase() const;
+    bool foreign() const { return _node.vendor != 0x373B; }
+    bool pulsar() const { return _node.vendor == 0x3710 || (_node.vendor == 0x3554 && _cid == 6); }
+    int maxStages() const { return pulsar() ? 4 : 8; }
     QString applyChange(const QJsonObject &change);
 
     Hidraw _dev;
@@ -56,6 +59,7 @@ private:
     QTimer _timer{this};
     QElapsedTimer _sinceBattery;
     bool _online = false;
+    bool _seen = false;
     bool _loaded = false;
     bool _pushPending = false;
     int _failures = 0;

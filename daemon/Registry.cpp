@@ -4,6 +4,8 @@
 #include "KeychronKeyboard.h"
 #include "LogitechDevice.h"
 #include "RkKeyboard.h"
+#include "SteelSeriesMouse.h"
+#include "ViaKeyboard.h"
 
 const QList<Driver> &drivers()
 {
@@ -12,6 +14,8 @@ const QList<Driver> &drivers()
         {"rk", &RkKeyboard::matches, [](const HidrawInfo &i) -> Device * { return new RkKeyboard(i); }},
         {"keychron", &KeychronKeyboard::matches, [](const HidrawInfo &i) -> Device * { return new KeychronKeyboard(i); }},
         {"logitech", &LogitechDevice::matches, [](const HidrawInfo &i) -> Device * { return new LogitechDevice(i); }},
+        {"steelseries", &SteelSeriesMouse::matches, [](const HidrawInfo &i) -> Device * { return new SteelSeriesMouse(i); }},
+        {"via", &ViaKeyboard::matches, [](const HidrawInfo &i) -> Device * { return new ViaKeyboard(i); }},
     };
     return list;
 }

@@ -14,6 +14,7 @@ add_library(peripherals-core STATIC
     daemon/Device.cpp
     daemon/Log.cpp
     daemon/Registry.cpp
+    daemon/CompxBrandNames.cpp
     daemon/CompxModelNames.cpp
     daemon/CompxProtocol.cpp
     daemon/CompxMouse.cpp
@@ -23,10 +24,15 @@ add_library(peripherals-core STATIC
     daemon/KeychronProtocol.cpp
     daemon/KeychronLights.cpp
     daemon/KeychronKeyboard.cpp
+    daemon/RkModels.cpp
     daemon/RkProtocol.cpp
     daemon/RkKeyboard.cpp
     daemon/Spectrum.cpp
     daemon/GamepadSource.cpp
+    daemon/ServiceSource.cpp
+    daemon/SteelSeriesMouse.cpp
+    daemon/ViaProtocol.cpp
+    daemon/ViaKeyboard.cpp
 )
 target_include_directories(peripherals-core PUBLIC daemon)
 target_link_libraries(peripherals-core PUBLIC Qt6::Core Qt6::DBus Qt6::Gui)
@@ -64,6 +70,8 @@ configure_file(systemd/io.github.rodiada.PeripheralsBattery.service.in io.github
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/peripherals-batteryd.service DESTINATION ${_system_unit_dir})
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/io.github.rodiada.PeripheralsBattery.service DESTINATION ${CMAKE_INSTALL_DATADIR}/dbus-1/system-services)
 install(FILES systemd/io.github.rodiada.PeripheralsBattery.conf DESTINATION ${CMAKE_INSTALL_DATADIR}/dbus-1/system.d)
+set(PERIPHERALS_VIA_HELPER ${CMAKE_INSTALL_FULL_LIBEXECDIR}/kde-peripherals-is-via)
+install(PROGRAMS udev/kde-peripherals-is-via DESTINATION ${CMAKE_INSTALL_LIBEXECDIR})
 set(PERIPHERALS_HELPER ${CMAKE_INSTALL_FULL_LIBEXECDIR}/kde-peripherals-bind-driver)
 configure_file(udev/kde-peripherals-bind-driver.in kde-peripherals-bind-driver @ONLY)
 configure_file(udev/70-kde-peripherals.rules.in 70-kde-peripherals.rules @ONLY)

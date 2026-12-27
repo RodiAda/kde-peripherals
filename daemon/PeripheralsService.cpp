@@ -8,6 +8,7 @@
 #include "GamepadSource.h"
 #include "Log.h"
 #include "Registry.h"
+#include "ServiceSource.h"
 
 PeripheralsService::PeripheralsService(QObject *parent)
     : QObject(parent)
@@ -21,6 +22,8 @@ PeripheralsService::PeripheralsService(QObject *parent)
     connect(&_rescan, &QTimer::timeout, this, &PeripheralsService::scan);
     _rescan.start();
     attach(QStringLiteral("virtual|gamepads"), new GamepadSource(HidrawInfo{}));
+    attach(QStringLiteral("virtual|razer"), new RazerSource(HidrawInfo{}));
+    attach(QStringLiteral("virtual|ratbag"), new RatbagSource(HidrawInfo{}));
     scan();
 }
 
@@ -134,7 +137,7 @@ void PeripheralsService::Apply(const QString &id, const QString &json)
         for (const QJsonValue &e : it->entries) {
             if (e[QStringLiteral("id")].toString() != id)
                 continue;
-            QMetaObject::invokeMethod(it->device, "apply", Qt::QueuedConnection, Q_ARG(QString, id),
+            QMetaObject::invokeMethod(it->device, "submit", Qt::QueuedConnection, Q_ARG(QString, id),
                                       Q_ARG(QJsonObject, change));
             return;
         }

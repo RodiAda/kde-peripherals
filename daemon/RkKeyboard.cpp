@@ -17,7 +17,7 @@ constexpr float IdleGlow = 0.08f;
 
 bool RkKeyboard::matches(const HidrawInfo &info)
 {
-    return info.vendor == 0x258A && info.product == 0x0089 && info.bus == 0x03 && info.hasReportId(ReportId);
+    return info.vendor == 0x258A && findModel(info.product) && info.bus == 0x03 && info.hasReportId(ReportId);
 }
 
 void RkKeyboard::start()
@@ -102,7 +102,7 @@ void RkKeyboard::load()
     _lighting.random = s.value(QStringLiteral("random"), false).toBool();
     _lighting.sleep = s.value(QStringLiteral("sleep"), _lighting.sleep).toInt();
     _lighting.speedLevels = s.value(QStringLiteral("speedLevels"), 5).toInt() == 9 ? 9 : 5;
-    _music = s.value(QStringLiteral("music"), false).toBool();
+    _music = tested() && s.value(QStringLiteral("music"), false).toBool();
     _musicStyle = s.value(QStringLiteral("musicStyle"), 0).toInt();
     _musicInvert = s.value(QStringLiteral("musicInvert"), false).toBool();
     _musicDepth = std::clamp(s.value(QStringLiteral("musicDepth"), 100).toInt(), 10, 100);
@@ -148,10 +148,11 @@ void RkKeyboard::render()
     e[QStringLiteral("id")] = QStringLiteral("rk:") + _node.physicalKey();
     e[QStringLiteral("kind")] = QStringLiteral("keyboard");
     e[QStringLiteral("vendor")] = QStringLiteral("Royal Kludge");
-    e[QStringLiteral("name")] = QStringLiteral("RK96 RGB");
+    e[QStringLiteral("name")] = QString::fromLatin1(findModel(_node.product)->name);
     e[QStringLiteral("transport")] = QStringLiteral("usb");
     e[QStringLiteral("online")] = true;
-    e[QStringLiteral("untested")] = false;
+    e[QStringLiteral("untested")] = !tested();
+    e[QStringLiteral("lockable")] = !tested();
     e[QStringLiteral("writeOnly")] = true;
     e[QStringLiteral("settingsKnown")] = _known;
     if (!_error.isEmpty())
@@ -182,7 +183,8 @@ void RkKeyboard::render()
     sleep.append(option(5, QStringLiteral("Never")));
     controls.append(choice(QStringLiteral("sleep"), QStringLiteral("lighting"), QStringLiteral("Lighting off after"),
                            _lighting.sleep, sleep));
-    controls.append(toggle(QStringLiteral("music"), QStringLiteral("music"), QStringLiteral("Music visualization"), _music));
+    if (tested())
+        controls.append(toggle(QStringLiteral("music"), QStringLiteral("music"), QStringLiteral("Music visualization"), _music));
     if (_music)
         controls.append(choice(QStringLiteral("musicStyle"), QStringLiteral("music"), QStringLiteral("Style"), _musicStyle,
                                {option(3, QStringLiteral("By effect")), option(0, QStringLiteral("Spectrum")),
@@ -220,7 +222,7 @@ void RkKeyboard::apply(const QString &, const QJsonObject &input)
         save();
     }
     if (change.contains(QStringLiteral("music"))) {
-        _music = change.take(QStringLiteral("music")).toBool();
+        _music = change.take(QStringLiteral("music")).toBool() && tested();
         _error.clear();
         save();
         if (_music)

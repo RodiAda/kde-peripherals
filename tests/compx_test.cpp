@@ -73,14 +73,20 @@ int main()
     check(unpair(bytes({0x20, 0x35}), 0) == 0x20 && !unpair(bytes({0x20, 0x36}), 0), "pair crc");
     check(pair(1) == bytes({0x01, 0x54}) && pair(0) == bytes({0x00, 0x55}) && pair(0xFB) == bytes({0xFB, 0x5A}), "pair bytes");
 
-    auto named = [](int cid, int mid, const char *vendor, const char *name) {
-        const ModelName *n = findModelName(uint8_t(cid), uint8_t(mid));
+    auto named = [](int usb, int cid, int mid, const char *vendor, const char *name) {
+        const ModelName *n = findModelName(uint16_t(usb), uint8_t(cid), uint8_t(mid));
         return n && !std::strcmp(n->vendor, vendor) && !std::strcmp(n->name, name);
     };
-    check(named(1, 87, "ATK", "X1 Ultra Max 2.0"), "ATK model name");
-    check(named(2, 54, "MADLIONS", "MAD R+"), "MADLIONS model name");
-    check(named(2, 114, "VXE", "R1 Ultra"), "VXE model name");
-    check(!findModelName(1, 84) && !findModelName(0, 0), "models without a name");
+    check(named(0x373B, 1, 87, "ATK", "X1 Ultra Max 2.0"), "ATK model name");
+    check(named(0x373B, 2, 54, "MADLIONS", "MAD R+"), "MADLIONS model name");
+    check(named(0x373B, 2, 114, "VXE", "R1 Ultra"), "VXE model name");
+    check(named(0x3554, 2, 27, "VXE", "R1 Pro Max"), "VXE R1 on the shared Compx vendor id");
+    check(!findModelName(0x373B, 1, 84) && !findModelName(0x3554, 1, 87), "models without a name");
+    const ModelName *xlite = findBrandName(0x3554, 0xF508, 6, 7);
+    check(xlite && !std::strcmp(xlite->name, "Xlite V3"), "Pulsar by model id");
+    const ModelName *f2 = findBrandName(0x391D, 0x1035, 0, 0);
+    check(f2 && !std::strcmp(f2->vendor, "VGN"), "VGN by product id");
+    check(!findBrandName(0x3554, 0x0001, 99, 99), "unknown Compx mouse");
 
     if (failures == 0)
         std::printf("compx: all tests passed\n");

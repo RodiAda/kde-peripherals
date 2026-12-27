@@ -1,0 +1,2 @@
+#!/bin/sh
+od -An -v -tx1 "/sys$1/device/report_descriptor" 2>/dev/null | tr -d ' \n' | grep -q '0660ff'

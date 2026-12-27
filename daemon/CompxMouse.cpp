@@ -81,7 +81,9 @@ std::optional<std::array<uint8_t, 3>> parseButton(const QString &value)
 
 bool CompxMouse::matches(const HidrawInfo &info)
 {
-    return info.vendor == 0x373B && info.hasReportId(ReportId) && info.hasUsagePage(0xFF02);
+    const bool known = info.vendor == 0x373B || info.vendor == 0x3554 || info.vendor == 0x391D
+        || (info.vendor == 0x3710 && info.product == 0x5406);
+    return known && info.bus == 0x03 && info.hasReportId(ReportId) && info.hasUsagePage(0xFF02);
 }
 
 void CompxMouse::start()
@@ -200,6 +202,8 @@ Codec CompxMouse::codec() const
 
 const CompxMouse::Model *CompxMouse::findModel() const
 {
+    if (foreign())
+        return nullptr;
     static const Model models[] = {
         {2, 54, "MADLIONS", "MAD R+", Codec::Paw3395, true},
         {2, 49, "MADLIONS", "MAD R", Codec::Paw3395, false},
@@ -217,7 +221,9 @@ const CompxMouse::Model *CompxMouse::findModel() const
 
 const ModelName *CompxMouse::listedName() const
 {
-    return _node.hasUsagePage(0xFF04) ? findModelName(_cid, _mid) : nullptr;
+    if (foreign())
+        return findBrandName(_node.vendor, _node.product, _cid, _mid);
+    return _node.hasUsagePage(0xFF04) ? findModelName(_node.vendor, _cid, _mid) : nullptr;
 }
 
 void CompxMouse::recall()
@@ -243,11 +249,12 @@ void CompxMouse::remember()
 
 bool CompxMouse::readAll()
 {
-    const auto id = transact(MouseCidMid);
-    if (!id)
+    const auto id = foreign() ? transact(Identify, 0, 8, QByteArray::fromHex("5f5f325d00000000")) : transact(MouseCidMid);
+    if (!id || uint8_t(id->at(1)) != 0)
         return false;
-    _cid = uint8_t(id->at(5));
-    _mid = uint8_t(id->at(6));
+    const int at = foreign() ? 9 : 5;
+    _cid = uint8_t(id->at(at));
+    _mid = uint8_t(id->at(at + 1));
     _model = findModel();
     if (const auto v = transact(MouseVersion))
         _firmware = QStringLiteral("%1.%2").arg(uint8_t(v->at(5)), 0, 16).arg(hex(uint8_t(v->at(6))));
@@ -266,7 +273,9 @@ bool CompxMouse::readAll()
     _buttons = readEeprom(AddrButtons, 24).value_or(QByteArray());
     _ledEffect = readEeprom(AddrLedEffect, 8).value_or(QByteArray());
     _ledColors = readEeprom(AddrLedColors, 32).value_or(QByteArray());
-    if (const auto far = transact(GetFarDistance))
+    if (pulsar())
+        _farMode = -1;
+    else if (const auto far = transact(GetFarDistance); far && uint8_t(far->at(1)) == 0)
         _farMode = uint8_t(far->at(5));
     remember();
     return true;
@@ -278,11 +287,13 @@ void CompxMouse::poll()
     if (!online) {
         if (++_failures >= 5) {
             _timer.stop();
-            Q_EMIT gone();
+            if (!foreign() || _seen)
+                Q_EMIT gone();
         }
         return;
     }
     _failures = 0;
+    _seen = true;
     const bool now = uint8_t(online->at(5)) == 1;
     if (now && (!_online || !_loaded)) {
         _loaded = readAll();
@@ -306,14 +317,15 @@ QJsonObject CompxMouse::entryBase() const
     e[QStringLiteral("id")] = QStringLiteral("compx:") + _node.physicalKey();
     e[QStringLiteral("kind")] = QStringLiteral("mouse");
     const ModelName *listed = _model ? nullptr : listedName();
-    e[QStringLiteral("vendor")] = QString::fromLatin1(_model ? _model->vendor : listed ? listed->vendor : "ATK");
+    e[QStringLiteral("vendor")] = QString::fromLatin1(_model ? _model->vendor : listed ? listed->vendor : foreign() ? "Compx" : "ATK");
     if (_model || listed)
         e[QStringLiteral("name")] = QString::fromLatin1(_model ? _model->name : listed->name);
     else
         e[QStringLiteral("name")] = _cid ? QStringLiteral("Compx mouse %1:%2").arg(_cid).arg(_mid) : _node.name;
     e[QStringLiteral("transport")] = QStringLiteral("dongle");
     e[QStringLiteral("online")] = _online;
-    e[QStringLiteral("untested")] = _cid != 0 && (!_model || !_model->tested);
+    e[QStringLiteral("untested")] = (foreign() || _cid != 0) && (!_model || !_model->tested);
+    e[QStringLiteral("lockable")] = foreign();
     e[QStringLiteral("bridgeBattery")] = _cid != 0;
     if (_battery >= 0) {
         e[QStringLiteral("battery")] = _battery;
@@ -352,7 +364,7 @@ void CompxMouse::render()
                     {QStringLiteral("min"), dpiMin(codec)},
                     {QStringLiteral("max"), dpiMax(codec)},
                     {QStringLiteral("step"), 50},
-                    {QStringLiteral("maxStages"), MaxStages}};
+                    {QStringLiteral("maxStages"), std::max(count, maxStages())}};
     if (_ledColors.size() >= count * 4) {
         QJsonArray colors;
         for (int i = 0; i < count; ++i) {
@@ -379,7 +391,7 @@ void CompxMouse::render()
         controls.append(choice(QStringLiteral("liftOff"), QStringLiteral("sensor"), QStringLiteral("Lift-off distance"),
                                *lod, options, QStringLiteral("mm")));
     }
-    if (const auto mode = unpair(_sensor, 4)) {
+    if (const auto mode = unpair(_sensor, 4); mode && !pulsar()) {
         QJsonArray options{option(0, QStringLiteral("Basic")), option(1, QStringLiteral("Competitive"))};
         if (codec != Codec::Paw3395 || *mode == 2)
             options.append(option(2, QStringLiteral("Competitive MAX")));
@@ -392,7 +404,7 @@ void CompxMouse::render()
         controls.append(toggle(QStringLiteral("angleSnapping"), QStringLiteral("sensor"), QStringLiteral("Angle snapping"), *v));
     if (const auto v = unpair(_func, 8))
         controls.append(toggle(QStringLiteral("rippleControl"), QStringLiteral("sensor"), QStringLiteral("Ripple control"), *v));
-    if (const auto v = unpair(_angle, 0)) {
+    if (const auto v = unpair(_angle, 0); v && !pulsar()) {
         const int deg = *v > 127 ? int(*v) - 256 : int(*v);
         controls.append(slider(QStringLiteral("sensorAngle"), QStringLiteral("sensor"), QStringLiteral("Sensor angle"), deg,
                                -30, 30, 1, QStringLiteral("deg")));
@@ -421,7 +433,7 @@ void CompxMouse::render()
         controls.append(choice(QStringLiteral("button.%1").arg(i), QStringLiteral("buttons"),
                                QString::fromLatin1(ButtonLabels[i]), current, options));
     }
-    if (const auto v = unpair(_func, 4)) {
+    if (const auto v = pulsar() ? unpair(_sensor, 2) : unpair(_func, 4)) {
         QJsonArray options;
         for (int tenths : {3, 6, 12, 18, 30, 120, 150, 180}) {
             QJsonObject o{{QStringLiteral("value"), tenths}};
@@ -553,13 +565,14 @@ QString CompxMouse::applyChange(const QJsonObject &change)
         return true;
     };
     if (!setFunc("debounce", 0, 0, 20) || !setFunc("motionSync", 2, 0, 1) || !setFunc("angleSnapping", 6, 0, 1)
-        || !setFunc("rippleControl", 8, 0, 1) || !setFunc("sleep", 4, 3, 180))
+        || !setFunc("rippleControl", 8, 0, 1) || (!pulsar() && !setFunc("sleep", 4, 3, 180)))
         return QStringLiteral("Invalid value");
     if (change.contains(QStringLiteral("sleep")) && sensor.size() >= 4) {
-        setPair(sensor, 0, 1);
-        setPair(sensor, 2, uint8_t(change.value(QStringLiteral("sleep")).toInt()));
+        if (!pulsar())
+            setPair(sensor, 0, 1);
+        setPair(sensor, 2, uint8_t(std::clamp(change.value(QStringLiteral("sleep")).toInt(), 3, 180)));
     }
-    if (change.contains(QStringLiteral("sensorMode")) && sensor.size() >= 6) {
+    if (change.contains(QStringLiteral("sensorMode")) && sensor.size() >= 6 && !pulsar()) {
         const int v = change.value(QStringLiteral("sensorMode")).toInt();
         if (v < 0 || v > 2)
             return QStringLiteral("Invalid value");
@@ -570,14 +583,14 @@ QString CompxMouse::applyChange(const QJsonObject &change)
     if (sensor != _sensor && !writeEeprom(AddrSensor, sensor))
         return failed();
 
-    if (change.contains(QStringLiteral("sensorAngle"))) {
+    if (change.contains(QStringLiteral("sensorAngle")) && !pulsar()) {
         const int deg = std::clamp(change.value(QStringLiteral("sensorAngle")).toInt(), -30, 30);
         QByteArray a = pair(uint8_t(int8_t(deg)));
         a += pair(deg != 0 ? 1 : 0);
         if (!writeEeprom(AddrAngle, a))
             return failed();
     }
-    if (change.contains(QStringLiteral("farDistance"))) {
+    if (change.contains(QStringLiteral("farDistance")) && !pulsar()) {
         const auto r = transact(SetFarDistance, 0, MaxData,
                                 QByteArray(1, char(change.value(QStringLiteral("farDistance")).toBool() ? 1 : 0)));
         if (!r || uint8_t(r->at(1)) != 0)
