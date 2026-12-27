@@ -206,7 +206,7 @@ const CompxMouse::Model *CompxMouse::findModel() const
         {2, 47, "MADLIONS", "MAD R Major", Codec::Paw3950},
         {2, 55, "MADLIONS", "MAD R Major+", Codec::Paw3950},
         {2, 133, "MADLIONS", "MAD R", Codec::Paw3950Ultra},
-        {1, 87, "ATK", "X1 V2 Ultra Max", Codec::Paw3950},
+        {1, 87, "ATK", "X1 Ultra Max 2.0", Codec::Paw3950},
     };
     for (const Model &m : models) {
         if (m.cid == _cid && m.mid == _mid)
