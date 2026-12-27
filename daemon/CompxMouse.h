@@ -51,7 +51,11 @@ private:
     QJsonObject entryBase() const;
     bool foreign() const { return _node.vendor != 0x373B; }
     bool pulsar() const { return _node.vendor == 0x3710 || (_node.vendor == 0x3554 && _cid == 6); }
-    int maxStages() const { return pulsar() ? 4 : 8; }
+    bool redragon() const { return _node.vendor == 0x25A7; }
+    int maxStages() const;
+    bool readDpi();
+    uint16_t dpiAddress() const;
+    bool send(const QByteArray &report);
     QString applyChange(const QJsonObject &change);
 
     Hidraw _dev;

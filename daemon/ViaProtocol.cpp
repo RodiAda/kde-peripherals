@@ -14,19 +14,34 @@ static QByteArray request(std::initializer_list<uint8_t> bytes)
     return r;
 }
 
+bool isOld(Channel channel)
+{
+    return channel == OldBacklight || channel == OldRgbLight;
+}
+
+int valueOffset(Channel channel)
+{
+    return isOld(channel) ? 2 : 3;
+}
+
+static uint8_t oldValue(Channel channel, Value value)
+{
+    return uint8_t((channel == OldBacklight ? 0x08 : 0x7F) + value);
+}
+
 bool hasSpeed(Channel channel)
 {
-    return channel != Backlight;
+    return channel != Backlight && channel != OldBacklight;
 }
 
 bool hasColor(Channel channel)
 {
-    return channel == RgbLight || channel == RgbMatrix;
+    return channel == RgbLight || channel == RgbMatrix || channel == OldRgbLight;
 }
 
 int maxEffect(Channel channel)
 {
-    return channel == Backlight ? 1 : 45;
+    return channel == Backlight || channel == OldBacklight ? 1 : 45;
 }
 
 QByteArray versionRequest()
@@ -36,17 +51,21 @@ QByteArray versionRequest()
 
 QByteArray getRequest(Channel channel, Value value)
 {
+    if (isOld(channel))
+        return request({GetValue, oldValue(channel, value)});
     return request({GetValue, channel, value});
 }
 
 QByteArray setRequest(Channel channel, Value value, uint8_t first, uint8_t second)
 {
+    if (isOld(channel))
+        return request({SetValue, oldValue(channel, value), first, second});
     return request({SetValue, channel, value, first, second});
 }
 
 QByteArray saveRequest(Channel channel)
 {
-    return request({Save, channel});
+    return isOld(channel) ? request({Save}) : request({Save, channel});
 }
 
 std::optional<int> parseVersion(const QByteArray &reply)
@@ -58,6 +77,8 @@ std::optional<int> parseVersion(const QByteArray &reply)
 
 bool answers(const QByteArray &reply, Channel channel, Value value)
 {
+    if (isOld(channel))
+        return reply.size() >= 4 && uint8_t(reply[0]) == GetValue && uint8_t(reply[1]) == oldValue(channel, value);
     return reply.size() >= 5 && uint8_t(reply[0]) == GetValue && uint8_t(reply[1]) == channel && uint8_t(reply[2]) == value;
 }
 

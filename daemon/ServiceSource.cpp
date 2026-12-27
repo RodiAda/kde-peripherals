@@ -6,6 +6,8 @@
 #include <QDBusMetaType>
 #include <QDBusObjectPath>
 #include <QDBusVariant>
+#include <QJsonDocument>
+#include <QTcpSocket>
 
 #include <algorithm>
 #include <cstdlib>
@@ -138,6 +140,84 @@ QString kindOf(const HidrawInfo &info)
 bool needsRazer(const HidrawInfo &info)
 {
     return info.bus == 0x03 && info.vendor == 0x1532 && info.interface == 0 && !kindOf(info).isEmpty();
+}
+
+bool needsCorsair(const HidrawInfo &info)
+{
+    return info.bus == 0x03 && info.vendor == 0x1B1C && info.interface == 0 && !kindOf(info).isEmpty();
+}
+
+std::optional<QJsonObject> parseHttp(const QByteArray &response)
+{
+    const qsizetype body = response.indexOf("\r\n\r\n");
+    if (body < 0 || !response.startsWith("HTTP/1.") || response.mid(9, 3) != "200")
+        return std::nullopt;
+    const QJsonDocument doc = QJsonDocument::fromJson(response.mid(body + 4));
+    return doc.isObject() ? std::optional(doc.object()) : std::nullopt;
+}
+
+static constexpr int CorsairRates[] = {0, 125, 250, 500, 1000, 2000, 4000, 8000};
+
+QJsonArray corsairEntries(const QJsonObject &devices, const QJsonObject &charge)
+{
+    QJsonArray entries;
+    for (auto it = devices.begin(); it != devices.end(); ++it) {
+        const QJsonObject d = it->toObject().value(QStringLiteral("GetDevice")).toObject();
+        const QJsonObject profile = d.value(QStringLiteral("DeviceProfile")).toObject();
+        const bool mouse = d.value(QStringLiteral("MaxDPI")).toInt() > 0;
+        if (!mouse && !profile.contains(QStringLiteral("Keyboards")))
+            continue;
+        QJsonObject e;
+        e[QStringLiteral("id")] = QStringLiteral("corsair:") + it.key();
+        e[QStringLiteral("kind")] = mouse ? QStringLiteral("mouse") : QStringLiteral("keyboard");
+        e[QStringLiteral("vendor")] = QStringLiteral("Corsair");
+        e[QStringLiteral("name")] = d.value(QStringLiteral("product")).toString();
+        e[QStringLiteral("untested")] = true;
+        const QString firmware = d.value(QStringLiteral("firmware")).toString();
+        if (!firmware.isEmpty())
+            e[QStringLiteral("firmware")] = firmware;
+        if (d.contains(QStringLiteral("Connected")))
+            e[QStringLiteral("online")] = d.value(QStringLiteral("Connected")).toBool();
+        const QJsonObject battery = charge.value(it.key()).toObject();
+        const int level = battery.value(QStringLiteral("Level")).toInt();
+        if (level > 0 && level <= 100) {
+            e[QStringLiteral("battery")] = level;
+            e[QStringLiteral("charging")] = battery.value(QStringLiteral("Charging")).toInt() == 1;
+            e[QStringLiteral("bridgeBattery")] = true;
+        }
+        QJsonArray controls;
+        const QJsonObject profiles = profile.value(QStringLiteral("Profiles")).toObject();
+        QMap<int, int> stages;
+        for (auto p = profiles.begin(); p != profiles.end(); ++p) {
+            const QJsonObject stage = p->toObject();
+            if (stage.contains(QStringLiteral("Value")) && !stage.value(QStringLiteral("Sniper")).toBool())
+                stages.insert(p.key().toInt(), stage.value(QStringLiteral("Value")).toInt());
+        }
+        if (mouse) {
+            for (auto s = stages.cbegin(); s != stages.cend(); ++s) {
+                QJsonObject c = slider(QStringLiteral("dpi.%1").arg(s.key()), QStringLiteral("performance"),
+                                       QStringLiteral("DPI"), s.value(), std::max(100, d.value(QStringLiteral("MinDPI")).toInt()),
+                                       d.value(QStringLiteral("MaxDPI")).toInt(), 50);
+                controls.append(c);
+            }
+        }
+        const QJsonObject rates = d.value(QStringLiteral("PollingRates")).toObject();
+        QJsonArray options;
+        for (int code = 1; code < int(std::size(CorsairRates)); ++code) {
+            if (rates.contains(QString::number(code)))
+                options.append(option(CorsairRates[code]));
+        }
+        const int rate = profile.value(QStringLiteral("PollingRate")).toInt();
+        if (!options.isEmpty() && rate > 0 && rate < int(std::size(CorsairRates)))
+            controls.append(choice(QStringLiteral("pollingRate"), QStringLiteral("performance"), QStringLiteral("Polling rate"),
+                                   CorsairRates[rate], options, QStringLiteral("Hz")));
+        if (profile.value(QStringLiteral("BrightnessSlider")).isDouble())
+            controls.append(slider(QStringLiteral("brightness"), QStringLiteral("lighting"), QStringLiteral("Brightness"),
+                                   profile.value(QStringLiteral("BrightnessSlider")).toInt(), 0, 100, 5, QStringLiteral("%")));
+        e[QStringLiteral("controls")] = controls;
+        entries.append(e);
+    }
+    return entries;
 }
 
 QJsonObject setupEntry(const HidrawInfo &info, const QString &vendor, const QString &service, const QString &url)
@@ -302,6 +382,83 @@ void RazerSource::apply(const QString &id, const QJsonObject &change)
         ok = set(path, "razer.device.lighting.brightness", "setBrightness",
                  {double(std::clamp(change.value(QStringLiteral("brightness")).toInt(), 0, 100))})
             && ok;
+    if (ok)
+        _errors.remove(id);
+    else
+        _errors.insert(id, QStringLiteral("Write failed"));
+    refresh();
+}
+
+std::optional<QJsonObject> CorsairSource::http(const QByteArray &method, const QByteArray &path, const QJsonObject &body)
+{
+    QTcpSocket socket;
+    socket.connectToHost(QStringLiteral("127.0.0.1"), _port);
+    if (!socket.waitForConnected(500))
+        return std::nullopt;
+    const QByteArray data = body.isEmpty() ? QByteArray() : QJsonDocument(body).toJson(QJsonDocument::Compact);
+    socket.write(method + ' ' + path + " HTTP/1.0\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: "
+                 + QByteArray::number(data.size()) + "\r\n\r\n" + data);
+    QByteArray response;
+    while (socket.waitForReadyRead(CallTimeoutMs))
+        response += socket.readAll();
+    response += socket.readAll();
+    return bridge::parseHttp(response);
+}
+
+void CorsairSource::refresh()
+{
+    const QJsonArray connected = missing(&bridge::needsCorsair, QStringLiteral("Corsair"), QStringLiteral("OpenLinkHub"),
+                                         QStringLiteral("https://github.com/jurkovic-nikola/OpenLinkHub#installation"));
+    if (connected.isEmpty()) {
+        publish({});
+        return;
+    }
+    const auto devices = http("GET", "/api/devices/");
+    if (!devices) {
+        publish(connected);
+        return;
+    }
+    const auto charge = http("GET", "/api/batteryStats");
+    QJsonArray entries = bridge::corsairEntries(devices->value(QStringLiteral("devices")).toObject(),
+                                                charge ? charge->value(QStringLiteral("data")).toObject() : QJsonObject());
+    for (qsizetype i = 0; i < entries.size(); ++i) {
+        QJsonObject e = entries[i].toObject();
+        const QString id = e.value(QStringLiteral("id")).toString();
+        if (_errors.contains(id)) {
+            e[QStringLiteral("error")] = _errors.value(id);
+            entries[i] = e;
+        }
+    }
+    publish(entries);
+}
+
+void CorsairSource::apply(const QString &id, const QJsonObject &change)
+{
+    if (!id.startsWith(QLatin1String("corsair:")))
+        return;
+    const QString serial = id.mid(8);
+    bool ok = true;
+    auto post = [&](const QByteArray &path, QJsonObject body) {
+        body[QStringLiteral("deviceId")] = serial;
+        const auto reply = http("POST", path, body);
+        ok = ok && reply && reply->value(QStringLiteral("status")).toInt() == 1;
+    };
+    QJsonObject stages;
+    for (auto it = change.begin(); it != change.end(); ++it) {
+        if (it.key().startsWith(QLatin1String("dpi.")))
+            stages[it.key().mid(4)] = std::clamp(it->toInt(), 100, 50000);
+    }
+    if (!stages.isEmpty())
+        post("/api/mouse/dpi", {{QStringLiteral("stages"), stages}});
+    if (change.contains(QStringLiteral("pollingRate"))) {
+        const auto *found = std::find(std::begin(bridge::CorsairRates) + 1, std::end(bridge::CorsairRates),
+                                      change.value(QStringLiteral("pollingRate")).toInt());
+        if (found != std::end(bridge::CorsairRates))
+            post("/api/mouse/pollingRate", {{QStringLiteral("pollingRate"), int(found - std::begin(bridge::CorsairRates))}});
+    }
+    if (change.contains(QStringLiteral("brightness")))
+        post("/api/brightness/gradual",
+             {{QStringLiteral("brightness"), std::clamp(change.value(QStringLiteral("brightness")).toInt(), 0, 100)}});
     if (ok)
         _errors.remove(id);
     else

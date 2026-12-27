@@ -6,7 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 set(CMAKE_AUTOMOC ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Core DBus Gui)
+find_package(Qt6 REQUIRED COMPONENTS Core DBus Gui Network)
 include(GNUInstallDirs)
 
 add_library(peripherals-core STATIC
@@ -30,12 +30,13 @@ add_library(peripherals-core STATIC
     daemon/Spectrum.cpp
     daemon/GamepadSource.cpp
     daemon/ServiceSource.cpp
+    daemon/FeatureDevices.cpp
     daemon/SteelSeriesMouse.cpp
     daemon/ViaProtocol.cpp
     daemon/ViaKeyboard.cpp
 )
 target_include_directories(peripherals-core PUBLIC daemon)
-target_link_libraries(peripherals-core PUBLIC Qt6::Core Qt6::DBus Qt6::Gui)
+target_link_libraries(peripherals-core PUBLIC Qt6::Core Qt6::DBus Qt6::Gui Qt6::Network)
 
 add_executable(peripheralsd daemon/main.cpp daemon/PeripheralsService.cpp daemon/BatteryBridge.cpp)
 target_link_libraries(peripheralsd PRIVATE peripherals-core)

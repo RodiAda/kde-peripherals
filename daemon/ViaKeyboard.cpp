@@ -77,7 +77,7 @@ std::optional<QByteArray> ViaKeyboard::value(Value value)
     const auto reply = exchange(getRequest(*_channel, value));
     if (!reply || !answers(*reply, *_channel, value))
         return std::nullopt;
-    return reply->mid(3, 2);
+    return reply->mid(valueOffset(*_channel), 2);
 }
 
 bool ViaKeyboard::set(Value value, uint8_t first, uint8_t second)
@@ -91,6 +91,15 @@ bool ViaKeyboard::detect()
     const auto version = reply ? parseVersion(*reply) : std::nullopt;
     if (!version || *version < MinVersion || *version > MaxVersion)
         return false;
+    if (*version < ChannelVersion) {
+        for (Channel channel : OldChannels) {
+            _channel = channel;
+            if (load() && (_brightness > 0 || _effect > 0 || _speed > 0))
+                return true;
+        }
+        _channel.reset();
+        return false;
+    }
     for (Channel channel : Channels) {
         _channel = channel;
         if (load())
@@ -139,7 +148,7 @@ void ViaKeyboard::render()
     if (!_error.isEmpty())
         e[QStringLiteral("error")] = _error;
     QJsonArray controls;
-    if (*_channel == Backlight)
+    if (maxEffect(*_channel) == 1)
         controls.append(toggle(QStringLiteral("effect"), section, QStringLiteral("Breathing"), _effect != 0));
     else
         controls.append(slider(QStringLiteral("effect"), section, QStringLiteral("Effect"), _effect, 0,

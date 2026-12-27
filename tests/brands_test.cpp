@@ -1,5 +1,7 @@
 #include <cstdio>
 
+#include "CompxModelNames.h"
+#include "FeatureDevices.h"
 #include "RkProtocol.h"
 #include "ServiceSource.h"
 #include "SteelSeriesMouse.h"
@@ -47,6 +49,53 @@ int main()
     check(parseBattery(*rival, QByteArray::fromHex("4b0001"))->percent == 75, "rival battery");
 
     check(rk::findModel(0x0089) && rk::findModel(0x004A) && !rk::findModel(0x0012), "rk models");
+
+    rk::Lighting plain;
+    plain.backlight = true;
+    plain.mode = 21;
+    check(rk::findModel(0x0060)->backlight && uint8_t(rk::lightingPayload(plain)[2]) == 20, "rk single color modes");
+    check(QByteArray(rk::modeInfo(1, true).name) == "Steady" && rk::modeInfo(17).color, "rk mode names");
+
+    using compx::Codec;
+    for (Codec codec : {Codec::Paw3955, Codec::Paw3950, Codec::Paw3950Ultra, Codec::Paw3395, Codec::Core26k, Codec::Paw3395se,
+                        Codec::Paw3311, Codec::Paw3315}) {
+        for (int dpi : {400, 800, 1600, 3200, 6400, 9950, 10100, 16000, 26000, 41000}) {
+            if (dpi > compx::dpiMax(codec))
+                continue;
+            const int wanted = compx::roundDpi(dpi, codec);
+            check(compx::decodeStage(compx::encodeStage(wanted, codec), 0, codec) == wanted, "dpi round trip");
+        }
+    }
+    check(compx::encodeStage(1000, Codec::Paw3955) == QByteArray::fromHex("e703e703008101").left(5) + QByteArray(1, char(0x55 - 0xEA * 2)),
+          "paw3955 stage");
+    check(compx::encodeStage(800, Codec::Paw3311) == QByteArray::fromHex("12120031"), "paw3311 register");
+    check(compx::decodeStage(QByteArray::fromHex("12120030"), 0, Codec::Paw3311) == 0, "broken stage");
+    check(compx::findModelName(0x373B, 1, 45)->codec == Codec::Paw3955, "sensor from the model list");
+
+    const QByteArray query = royuan::getLighting();
+    check(query.size() == 65 && uint8_t(query[8]) == 0x78, "royuan checksum");
+    royuan::Lighting glow;
+    glow.mode = 4;
+    glow.speed = 2;
+    glow.brightness = 3;
+    glow.option = 0x27;
+    glow.red = 0x10;
+    QByteArray sent = royuan::setLighting(glow);
+    check(uint8_t(sent[9]) == uint8_t(0xFF - (0x07 + 4 + 2 + 3 + 0x27 + 0x10)), "royuan set checksum");
+    sent[1] = char(0x87);
+    const auto seen = royuan::parseLighting(sent);
+    check(seen && seen->mode == 4 && seen->option == 0x27 && seen->red == 0x10, "royuan reply");
+    check(!royuan::parseLighting(query), "royuan echo is not a reply");
+    check(royuan::modeName(1) && !royuan::modeName(13) && !royuan::modeName(20), "royuan modes that need host data");
+
+    QByteArray level(65, '\0');
+    level[1] = char(0xA1);
+    level[6] = char(0x83);
+    level[7] = 1;
+    level[8] = 66;
+    check(lamzu::parseBattery(level) && lamzu::parseBattery(level)->percent == 66, "lamzu battery");
+    level[1] = char(0xA0);
+    check(lamzu::pending(level) && !lamzu::parseBattery(level), "lamzu pending");
 
     HidrawInfo mouse;
     mouse.bus = 3;

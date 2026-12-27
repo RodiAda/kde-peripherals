@@ -878,3 +878,59 @@ msgstr "Установите %1, чтобы видеть и менять нас�
 #: plasmoid/ui/main.qml
 msgid "How to install"
 msgstr "Как установить"
+
+#: plasmoid/ui/main.qml
+msgid "Press and Destroy"
+msgstr "Нажми и погаси"
+
+#: plasmoid/ui/main.qml
+msgid "Dripping Ripples"
+msgstr "Капли"
+
+#: plasmoid/ui/main.qml
+msgid "Brilliant Point"
+msgstr "Яркая точка"
+
+#: plasmoid/ui/main.qml
+msgid "Wave"
+msgstr "Волна"
+
+#: plasmoid/ui/main.qml
+msgid "Flow"
+msgstr "Поток"
+
+#: plasmoid/ui/main.qml
+msgid "Key Shadow"
+msgstr "Тень клавиш"
+
+#: plasmoid/ui/main.qml
+msgid "Layers"
+msgstr "Слои"
+
+#: plasmoid/ui/main.qml
+msgid "Spring"
+msgstr "Родник"
+
+#: plasmoid/ui/main.qml
+msgid "Radiant"
+msgstr "Сияние"
+
+#: plasmoid/ui/main.qml
+msgid "Loop"
+msgstr "Петля"
+
+#: plasmoid/ui/main.qml
+msgid "Color Grid"
+msgstr "Цветная сетка"
+
+#: plasmoid/ui/main.qml
+msgid "Snowfall"
+msgstr "Снегопад"
+
+#: plasmoid/ui/main.qml
+msgid "Meteor"
+msgstr "Метеор"
+
+#: plasmoid/ui/main.qml
+msgid "Silent Snow"
+msgstr "Тихий снег"

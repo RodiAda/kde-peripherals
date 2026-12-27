@@ -24,6 +24,7 @@ PeripheralsService::PeripheralsService(QObject *parent)
     attach(QStringLiteral("virtual|gamepads"), new GamepadSource(HidrawInfo{}));
     attach(QStringLiteral("virtual|razer"), new RazerSource(HidrawInfo{}));
     attach(QStringLiteral("virtual|ratbag"), new RatbagSource(HidrawInfo{}));
+    attach(QStringLiteral("virtual|corsair"), new CorsairSource(HidrawInfo{}));
     scan();
 }
 

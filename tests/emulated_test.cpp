@@ -236,6 +236,93 @@ static void testVia()
     check(uint8_t(values.value(2).at(0)) == 7, "via effect kept");
 }
 
+static void testOldVia()
+{
+    QMap<int, uint8_t> values{{0x80, 90}, {0x81, 3}, {0x82, 1}, {0x83, 0}};
+    Emulator keyboard(33, [&](const QByteArray &r) {
+        QByteArray reply = r.mid(1);
+        const uint8_t command = uint8_t(reply[0]);
+        if (command == via::GetVersion)
+            reply[2] = 9;
+        else if (command == via::GetValue && values.contains(uint8_t(reply[1])))
+            reply[2] = char(values.value(uint8_t(reply[1])));
+        else if (command == via::SetValue)
+            values[uint8_t(reply[1])] = uint8_t(reply[2]);
+        return reply;
+    });
+    HidrawInfo info;
+    info.node = keyboard.path;
+    info.phys = QStringLiteral("emulated-old-via/input1");
+    info.bus = 3;
+    info.descriptor = QByteArray::fromHex("0660ff0961a101");
+    ViaKeyboard device(info);
+    QJsonObject entry;
+    QObject::connect(&device, &Device::entriesChanged, [&](const QJsonArray &e) { entry = e.first().toObject(); });
+    device.start();
+    check(controlOf(entry, "brightness").value(QStringLiteral("value")).toInt() == 90, "old via brightness");
+    device.submit(entry.value(QStringLiteral("id")).toString(), {{QStringLiteral("effect"), 8}});
+    check(values.value(0x81) == 8 && controlOf(entry, "effect").value(QStringLiteral("value")).toInt() == 8, "old via effect");
+}
+
+static void testWideDpi()
+{
+    QByteArray memory(0x1B30, '\0');
+    auto put = [&](int address, uint8_t v) { memory.replace(address, 2, compx::pair(v)); };
+    put(0x00, 1);
+    put(0x02, 2);
+    put(0x04, 0);
+    put(0x0A, 4);
+    for (int i = 0; i < 8; ++i)
+        memory.replace(0x1B00 + i * 6, 6, compx::encodeStage(800 * (i + 1) + 1, compx::Codec::Paw3955));
+    Emulator mouse(17, [&](const QByteArray &r) {
+        QByteArray data(10, '\0');
+        const int address = (uint8_t(r[3]) << 8) | uint8_t(r[4]);
+        const int length = uint8_t(r[5]);
+        switch (uint8_t(r[1])) {
+        case compx::MouseCidMid:
+            data[0] = 1;
+            data[1] = 45;
+            break;
+        case compx::MouseOnline:
+            data[0] = 1;
+            break;
+        case compx::GetEeprom:
+            data.replace(0, length, memory.mid(address, length));
+            break;
+        case compx::SetEeprom:
+            memory.replace(address, length, r.mid(6, length));
+            break;
+        default:
+            break;
+        }
+        QByteArray reply = r.left(6) + data + QByteArray(1, '\0');
+        reply[2] = 0;
+        uint8_t sum = 0;
+        for (int i = 0; i < 16; ++i)
+            sum = uint8_t(sum + uint8_t(reply[i]));
+        reply[16] = char(uint8_t(0x55 - sum));
+        return reply;
+    });
+    HidrawInfo info;
+    info.node = mouse.path;
+    info.phys = QStringLiteral("emulated-atk/input1");
+    info.bus = 3;
+    info.vendor = 0x373B;
+    info.descriptor = QByteArray::fromHex("0604ff0602ff0902a1018508");
+    CompxMouse device(info);
+    QJsonObject entry;
+    QObject::connect(&device, &Device::entriesChanged, [&](const QJsonArray &e) { entry = e.first().toObject(); });
+    device.start();
+    check(entry.value(QStringLiteral("name")).toString() == QLatin1String("X1 Extreme 2.0+"), "paw3955 name");
+    check(controlOf(entry, "dpi").value(QStringLiteral("stages")).toArray() == QJsonArray({801, 1601}), "paw3955 dpi");
+    check(controlOf(entry, "liftOff").value(QStringLiteral("options")).toArray().size() == 11, "paw3955 lift-off");
+    const QByteArray classic = memory.mid(0x0C, 32);
+    device.submit(entry.value(QStringLiteral("id")).toString(),
+                  {{QStringLiteral("dpi"), QJsonObject{{QStringLiteral("stages"), QJsonArray{1234, 45000}}, {QStringLiteral("active"), 1}}}});
+    check(controlOf(entry, "dpi").value(QStringLiteral("stages")).toArray() == QJsonArray({1234, 45000}), "paw3955 dpi written");
+    check(memory.mid(0x0C, 32) == classic, "classic dpi table untouched");
+}
+
 int main(int argc, char **argv)
 {
     QTemporaryDir config;
@@ -245,6 +332,8 @@ int main(int argc, char **argv)
     app.setApplicationName(QStringLiteral("emulated"));
     testPulsar();
     testVia();
+    testWideDpi();
+    testOldVia();
     if (failures == 0)
         std::printf("emulated: all tests passed\n");
     return failures ? 1 : 0;

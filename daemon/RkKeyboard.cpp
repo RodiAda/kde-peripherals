@@ -92,6 +92,9 @@ void RkKeyboard::load()
     QSettings s;
     s.beginGroup(QStringLiteral("rk-%1").arg(_node.product, 4, 16, QLatin1Char('0')));
     _known = s.contains(QStringLiteral("mode"));
+    _lighting.backlight = findModel(_node.product)->backlight;
+    if (_lighting.backlight)
+        _lighting.mode = 1;
     _lighting.mode = s.value(QStringLiteral("mode"), _lighting.mode).toInt();
     _lighting.speed = s.value(QStringLiteral("speed"), _lighting.speed).toInt();
     _lighting.brightness = s.value(QStringLiteral("brightness"), _lighting.brightness).toInt();
@@ -159,9 +162,9 @@ void RkKeyboard::render()
         e[QStringLiteral("error")] = _error;
 
     QJsonArray modes;
-    for (int m = 1; m <= ModeCount; ++m)
-        modes.append(option(m, QString::fromLatin1(modeInfo(m).name)));
-    const ModeInfo &info = modeInfo(_lighting.mode);
+    for (int m = 1; m <= modeCount(_lighting.backlight); ++m)
+        modes.append(option(m, QString::fromLatin1(modeInfo(m, _lighting.backlight).name)));
+    const ModeInfo &info = modeInfo(_lighting.mode, _lighting.backlight);
     QJsonArray controls;
     controls.append(choice(QStringLiteral("mode"), QStringLiteral("lighting"), QStringLiteral("Effect"), _lighting.mode, modes));
     controls.append(slider(QStringLiteral("brightness"), QStringLiteral("lighting"), QStringLiteral("Brightness"),
@@ -236,7 +239,7 @@ void RkKeyboard::apply(const QString &, const QJsonObject &input)
     }
     Lighting next = _lighting;
     if (change.contains(QStringLiteral("mode")))
-        next.mode = std::clamp(change.value(QStringLiteral("mode")).toInt(), 1, ModeCount);
+        next.mode = std::clamp(change.value(QStringLiteral("mode")).toInt(), 1, modeCount(_lighting.backlight));
     if (change.contains(QStringLiteral("brightness")))
         next.brightness = std::clamp(change.value(QStringLiteral("brightness")).toInt(), 0, 5);
     if (change.contains(QStringLiteral("speed")))

@@ -14,6 +14,7 @@ constexpr int ChunkSize = 62;
 struct Model {
     uint16_t product;
     const char *name;
+    bool backlight;
 };
 
 const Model *findModel(uint16_t product);
@@ -28,6 +29,7 @@ struct Lighting {
     bool random = false;
     int sleep = 5;
     int speedLevels = 5;
+    bool backlight = false;
 };
 
 struct ModeInfo {
@@ -38,7 +40,9 @@ struct ModeInfo {
 };
 
 constexpr int ModeCount = 21;
-const ModeInfo &modeInfo(int mode);
+constexpr int BacklightModeCount = 20;
+const ModeInfo &modeInfo(int mode, bool backlight = false);
+int modeCount(bool backlight);
 
 QList<QByteArray> frame(const QByteArray &payload);
 QByteArray lightingPayload(const Lighting &l);

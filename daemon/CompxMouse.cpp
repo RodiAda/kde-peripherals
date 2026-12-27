@@ -21,6 +21,7 @@ constexpr uint16_t AddrLedEffect = 0x004C;
 constexpr uint16_t AddrButtons = 0x0060;
 constexpr uint16_t AddrFunction = 0x00A9;
 constexpr uint16_t AddrSensor = 0x00B5;
+constexpr uint16_t AddrWideDpi = 0x1B00;
 constexpr uint16_t AddrAngle = 0x00BD;
 constexpr int ButtonCount = 5;
 constexpr int MaxStages = 8;
@@ -82,6 +83,7 @@ std::optional<std::array<uint8_t, 3>> parseButton(const QString &value)
 bool CompxMouse::matches(const HidrawInfo &info)
 {
     const bool known = info.vendor == 0x373B || info.vendor == 0x3554 || info.vendor == 0x391D
+        || (info.vendor == 0x25A7 && (info.product == 0xFA7B || info.product == 0xFA7C))
         || (info.vendor == 0x3710 && info.product == 0x5406);
     return known && info.bus == 0x03 && info.hasReportId(ReportId) && info.hasUsagePage(0xFF02);
 }
@@ -109,7 +111,7 @@ void CompxMouse::start()
 
 void CompxMouse::handlePush(const QByteArray &report)
 {
-    if (report.size() > 1 && uint8_t(report[0]) == ReportId && uint8_t(report[1]) == StatusPush)
+    if (report.size() > 1 && (uint8_t(report[0]) == ReportId || (redragon() && uint8_t(report[0]) == 0x09)) && uint8_t(report[1]) == StatusPush)
         _pushPending = true;
 }
 
@@ -126,7 +128,7 @@ std::optional<QByteArray> CompxMouse::transact(uint8_t command, uint16_t address
     std::optional<QByteArray> result;
     for (int attempt = 0; attempt < 2 && !result; ++attempt) {
         drain();
-        if (!_dev.write(request(command, address, length, data)))
+        if (!send(compx::request(command, address, length, data)))
             break;
         QElapsedTimer t;
         t.start();
@@ -134,13 +136,14 @@ std::optional<QByteArray> CompxMouse::transact(uint8_t command, uint16_t address
             const auto r = _dev.read(int(ReplyTimeoutMs - t.elapsed()));
             if (!r)
                 break;
-            if (r->size() < PayloadSize + 1 || uint8_t(r->at(0)) != ReportId)
+            const uint8_t expected = redragon() ? 0x09 : ReportId;
+            if (r->size() < PayloadSize + 1 || uint8_t(r->at(0)) != expected)
                 continue;
             if (uint8_t(r->at(1)) == StatusPush) {
                 _pushPending = true;
                 continue;
             }
-            if (uint8_t(r->at(1)) != command || !checksumValid(*r))
+            if (uint8_t(r->at(1)) != command || (!redragon() && !checksumValid(*r)))
                 continue;
             result = r->mid(1, PayloadSize);
             break;
@@ -192,10 +195,38 @@ void CompxMouse::readBattery()
     }
 }
 
+int CompxMouse::maxStages() const
+{
+    return pulsar() ? 4 : foreign() && codec() == Codec::Paw3955 ? 6 : MaxStages;
+}
+
+uint16_t CompxMouse::dpiAddress() const
+{
+    return codec() == Codec::Paw3955 ? AddrWideDpi : AddrDpi;
+}
+
+bool CompxMouse::readDpi()
+{
+    const auto dpi = readEeprom(dpiAddress(), uint8_t(maxStages() * stageSize(codec())));
+    if (!dpi)
+        return false;
+    _dpi = *dpi;
+    return true;
+}
+
+bool CompxMouse::send(const QByteArray &report)
+{
+    return redragon() ? _dev.setFeature(report) : _dev.write(report);
+}
+
 Codec CompxMouse::codec() const
 {
     if (_model)
         return _model->codec;
+    if (redragon())
+        return Codec::Unknown;
+    if (const ModelName *listed = listedName(); listed && listed->codec != Codec::Unknown)
+        return listed->codec;
     const int count = std::clamp<int>(unpair(_block0, 2).value_or(1), 1, MaxStages);
     return usesUltraDpi(_dpi, count) ? Codec::Paw3950Ultra : Codec::Paw3950;
 }
@@ -266,6 +297,8 @@ bool CompxMouse::readAll()
         return false;
     _block0 = *block0;
     _dpi = *dpi;
+    if (codec() == Codec::Paw3955 && !readDpi())
+        return false;
     _lod = readEeprom(AddrLod, 2).value_or(QByteArray());
     _func = readEeprom(AddrFunction, 10).value_or(QByteArray());
     _sensor = readEeprom(AddrSensor, 6).value_or(QByteArray());
@@ -273,7 +306,7 @@ bool CompxMouse::readAll()
     _buttons = readEeprom(AddrButtons, 24).value_or(QByteArray());
     _ledEffect = readEeprom(AddrLedEffect, 8).value_or(QByteArray());
     _ledColors = readEeprom(AddrLedColors, 32).value_or(QByteArray());
-    if (pulsar())
+    if (pulsar() || redragon())
         _farMode = -1;
     else if (const auto far = transact(GetFarDistance); far && uint8_t(far->at(1)) == 0)
         _farMode = uint8_t(far->at(5));
@@ -354,7 +387,7 @@ void CompxMouse::render()
     const int active = std::clamp<int>(unpair(_block0, 4).value_or(0), 0, count - 1);
     QJsonArray stages;
     for (int i = 0; i < count; ++i)
-        stages.append(decodeDpiX(reinterpret_cast<const uint8_t *>(_dpi.constData()) + i * 4, codec));
+        stages.append(decodeStage(_dpi, i, codec));
     QJsonObject dpi{{QStringLiteral("type"), QStringLiteral("dpi")},
                     {QStringLiteral("key"), QStringLiteral("dpi")},
                     {QStringLiteral("section"), QStringLiteral("performance")},
@@ -373,7 +406,9 @@ void CompxMouse::render()
         }
         dpi[QStringLiteral("colors")] = colors;
     }
-    controls.append(dpi);
+    const bool readable = std::none_of(stages.begin(), stages.end(), [](const QJsonValue &v) { return v.toInt() <= 0; });
+    if (codec != Codec::Unknown && readable)
+        controls.append(dpi);
 
     if (const auto rate = unpair(_block0, 0)) {
         QJsonArray options;
@@ -382,16 +417,22 @@ void CompxMouse::render()
         controls.append(choice(QStringLiteral("pollingRate"), QStringLiteral("performance"), QStringLiteral("Polling rate"),
                                pollingRateFromCode(*rate), options, QStringLiteral("Hz")));
     }
-    if (const auto lod = unpair(_lod, 0)) {
+    const bool lowLiftOff = codec == Codec::Paw3950 || codec == Codec::Paw3950Ultra;
+    if (const auto lod = unpair(_lod, 0); lod && !redragon()) {
         QJsonArray options;
-        if (codec != Codec::Paw3395)
-            options.append(QJsonObject{{QStringLiteral("value"), 3}, {QStringLiteral("number"), 0.7}});
-        options.append(QJsonObject{{QStringLiteral("value"), 1}, {QStringLiteral("number"), 1}});
-        options.append(QJsonObject{{QStringLiteral("value"), 2}, {QStringLiteral("number"), 2}});
+        if (codec == Codec::Paw3955) {
+            for (int v = 1; v <= 11; ++v)
+                options.append(QJsonObject{{QStringLiteral("value"), v}, {QStringLiteral("number"), (v + 6) / 10.0}});
+        } else {
+            if (lowLiftOff)
+                options.append(QJsonObject{{QStringLiteral("value"), 3}, {QStringLiteral("number"), 0.7}});
+            options.append(QJsonObject{{QStringLiteral("value"), 1}, {QStringLiteral("number"), 1}});
+            options.append(QJsonObject{{QStringLiteral("value"), 2}, {QStringLiteral("number"), 2}});
+        }
         controls.append(choice(QStringLiteral("liftOff"), QStringLiteral("sensor"), QStringLiteral("Lift-off distance"),
                                *lod, options, QStringLiteral("mm")));
     }
-    if (const auto mode = unpair(_sensor, 4); mode && !pulsar()) {
+    if (const auto mode = unpair(_sensor, 4); mode && !pulsar() && !redragon()) {
         QJsonArray options{option(0, QStringLiteral("Basic")), option(1, QStringLiteral("Competitive"))};
         if (codec != Codec::Paw3395 || *mode == 2)
             options.append(option(2, QStringLiteral("Competitive MAX")));
@@ -404,7 +445,7 @@ void CompxMouse::render()
         controls.append(toggle(QStringLiteral("angleSnapping"), QStringLiteral("sensor"), QStringLiteral("Angle snapping"), *v));
     if (const auto v = unpair(_func, 8))
         controls.append(toggle(QStringLiteral("rippleControl"), QStringLiteral("sensor"), QStringLiteral("Ripple control"), *v));
-    if (const auto v = unpair(_angle, 0); v && !pulsar()) {
+    if (const auto v = unpair(_angle, 0); v && !pulsar() && !redragon()) {
         const int deg = *v > 127 ? int(*v) - 256 : int(*v);
         controls.append(slider(QStringLiteral("sensorAngle"), QStringLiteral("sensor"), QStringLiteral("Sensor angle"), deg,
                                -30, 30, 1, QStringLiteral("deg")));
@@ -504,20 +545,17 @@ QString CompxMouse::applyChange(const QJsonObject &change)
     if (change.contains(QStringLiteral("dpi"))) {
         const QJsonObject d = change.value(QStringLiteral("dpi")).toObject();
         const QJsonArray stages = d.value(QStringLiteral("stages")).toArray();
-        if (stages.isEmpty() || stages.size() > MaxStages)
+        if (codec == Codec::Unknown || stages.isEmpty() || stages.size() > std::max<int>(maxStages(), unpair(_block0, 2).value_or(1)))
             return QStringLiteral("Invalid DPI stages");
+        const int size = stageSize(codec);
         QByteArray raw = _dpi;
-        raw.resize(MaxStages * 4, '\0');
+        raw.resize(maxStages() * size, '\0');
         for (int i = 0; i < stages.size(); ++i) {
-            int v = stages[i].toInt();
-            v = std::clamp(v, dpiMin(codec), dpiMax(codec));
-            const int step = dpiStep(codec, v);
-            v = (v + step / 2) / step * step;
-            const auto enc = encodeDpi(v, v, codec);
-            for (int k = 0; k < 4; ++k)
-                raw[i * 4 + k] = char(enc[size_t(k)]);
+            const int v = roundDpi(stages[i].toInt(), codec);
+            if (decodeStage(raw, i, codec) != v)
+                raw.replace(i * size, size, encodeStage(v, codec));
         }
-        if (raw != _dpi && !writeEeprom(AddrDpi, raw))
+        if (raw != _dpi && !writeEeprom(dpiAddress(), raw))
             return failed();
         QByteArray b0 = _block0;
         setPair(b0, 2, uint8_t(stages.size()));
@@ -545,7 +583,8 @@ QString CompxMouse::applyChange(const QJsonObject &change)
     }
     if (change.contains(QStringLiteral("liftOff"))) {
         const int v = change.value(QStringLiteral("liftOff")).toInt();
-        if (v < 1 || v > 3 || (v == 3 && codec == Codec::Paw3395))
+        const int highest = codec == Codec::Paw3955 ? 11 : codec == Codec::Paw3950 || codec == Codec::Paw3950Ultra ? 3 : 2;
+        if (v < 1 || v > highest || redragon())
             return QStringLiteral("Unsupported lift-off distance");
         if (!writeEeprom(AddrLod, pair(uint8_t(v))))
             return failed();
@@ -567,12 +606,12 @@ QString CompxMouse::applyChange(const QJsonObject &change)
     if (!setFunc("debounce", 0, 0, 20) || !setFunc("motionSync", 2, 0, 1) || !setFunc("angleSnapping", 6, 0, 1)
         || !setFunc("rippleControl", 8, 0, 1) || (!pulsar() && !setFunc("sleep", 4, 3, 180)))
         return QStringLiteral("Invalid value");
-    if (change.contains(QStringLiteral("sleep")) && sensor.size() >= 4) {
+    if (change.contains(QStringLiteral("sleep")) && sensor.size() >= 4 && !redragon()) {
         if (!pulsar())
             setPair(sensor, 0, 1);
         setPair(sensor, 2, uint8_t(std::clamp(change.value(QStringLiteral("sleep")).toInt(), 3, 180)));
     }
-    if (change.contains(QStringLiteral("sensorMode")) && sensor.size() >= 6 && !pulsar()) {
+    if (change.contains(QStringLiteral("sensorMode")) && sensor.size() >= 6 && !pulsar() && !redragon()) {
         const int v = change.value(QStringLiteral("sensorMode")).toInt();
         if (v < 0 || v > 2)
             return QStringLiteral("Invalid value");
@@ -583,14 +622,14 @@ QString CompxMouse::applyChange(const QJsonObject &change)
     if (sensor != _sensor && !writeEeprom(AddrSensor, sensor))
         return failed();
 
-    if (change.contains(QStringLiteral("sensorAngle")) && !pulsar()) {
+    if (change.contains(QStringLiteral("sensorAngle")) && !pulsar() && !redragon()) {
         const int deg = std::clamp(change.value(QStringLiteral("sensorAngle")).toInt(), -30, 30);
         QByteArray a = pair(uint8_t(int8_t(deg)));
         a += pair(deg != 0 ? 1 : 0);
         if (!writeEeprom(AddrAngle, a))
             return failed();
     }
-    if (change.contains(QStringLiteral("farDistance")) && !pulsar()) {
+    if (change.contains(QStringLiteral("farDistance")) && !pulsar() && !redragon()) {
         const auto r = transact(SetFarDistance, 0, MaxData,
                                 QByteArray(1, char(change.value(QStringLiteral("farDistance")).toBool() ? 1 : 0)));
         if (!r || uint8_t(r->at(1)) != 0)
