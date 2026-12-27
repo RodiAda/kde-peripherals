@@ -5,13 +5,16 @@ on:
     tags: ['v*']
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   version:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - id: version
         run: |
           version=$(sed -nE 's/^project\(kde-peripherals VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)
@@ -28,7 +31,7 @@ jobs:
     steps:
       - name: Install dependencies
         run: pacman -Syu --noconfirm --needed base-devel cmake ninja git qt6-base dbus gettext
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
       - name: Build package
@@ -47,7 +50,7 @@ jobs:
           su builder -c 'makepkg --nodeps --noconfirm'
           mkdir -p "$GITHUB_WORKSPACE/dist"
           find . -maxdepth 1 -name '*.pkg.tar.zst' ! -name '*-debug-*' -exec cp {} "$GITHUB_WORKSPACE/dist/" \;
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: arch
           path: dist/*.pkg.tar.zst
@@ -62,13 +65,13 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends build-essential cmake ninja-build git ca-certificates \
             qt6-base-dev libdbus-1-dev gettext dpkg-dev file
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Build package
         run: |
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
           cmake --build build
           cd build && cpack -G DEB
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: debian
           path: build/*.deb
@@ -80,13 +83,13 @@ jobs:
     steps:
       - name: Install dependencies
         run: dnf install -y gcc-c++ cmake ninja-build git qt6-qtbase-devel dbus-devel gettext rpm-build
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Build package
         run: |
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
           cmake --build build
           cd build && cpack -G RPM
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: fedora
           path: build/*.rpm
@@ -98,11 +101,11 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: dist
           merge-multiple: true
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           files: dist/*
           generate_release_notes: true
@@ -112,7 +115,7 @@ jobs:
     needs: [version, release]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - id: key
         env:
           AUR_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
@@ -124,7 +127,7 @@ jobs:
           sed -i "s/^pkgver=.*/pkgver=${{ needs.version.outputs.version }}/; s/^pkgrel=.*/pkgrel=1/" packaging/arch/PKGBUILD
       - name: Publish to the AUR
         if: steps.key.outputs.present == 'true'
-        uses: KSXGitHub/github-actions-deploy-aur@v4.2.0
+        uses: KSXGitHub/github-actions-deploy-aur@084b0d9b15415bf9cdb65d44dad1efe37a354050 # v4.2.0
         with:
           pkgname: kde-peripherals
           pkgbuild: packaging/arch/PKGBUILD

@@ -3,20 +3,13 @@
 #include <QJsonObject>
 #include <QTemporaryDir>
 
-#include <algorithm>
-#include <atomic>
 #include <cstdio>
-#include <functional>
-#include <mutex>
-#include <thread>
 
-#include <fcntl.h>
-#include <poll.h>
-#include <termios.h>
-#include <unistd.h>
 
 #include "CompxMouse.h"
 #include "CompxProtocol.h"
+#include "Emulator.h"
+#include "LogitechDevice.h"
 #include "ViaKeyboard.h"
 
 static int failures = 0;
@@ -28,78 +21,6 @@ static void check(bool ok, const char *what)
         ++failures;
     }
 }
-
-class Emulator
-{
-public:
-    using Handler = std::function<QByteArray(const QByteArray &)>;
-
-    Emulator(int size, Handler handler)
-        : _handler(std::move(handler))
-    {
-        _master = posix_openpt(O_RDWR | O_NOCTTY);
-        grantpt(_master);
-        unlockpt(_master);
-        path = QString::fromLatin1(ptsname(_master));
-        _slave = ::open(ptsname(_master), O_RDWR | O_NOCTTY);
-        termios t{};
-        tcgetattr(_slave, &t);
-        cfmakeraw(&t);
-        tcsetattr(_slave, TCSANOW, &t);
-        _thread = std::thread([this, size] { run(size); });
-    }
-
-    ~Emulator()
-    {
-        _stop = true;
-        _thread.join();
-        ::close(_slave);
-        ::close(_master);
-    }
-
-    bool sent(uint8_t command)
-    {
-        std::lock_guard lock(_mutex);
-        return std::any_of(_requests.begin(), _requests.end(), [&](const QByteArray &r) { return uint8_t(r[1]) == command; });
-    }
-
-    QString path;
-
-private:
-    void run(int size)
-    {
-        QByteArray pending;
-        while (!_stop) {
-            pollfd p{_master, POLLIN, 0};
-            if (::poll(&p, 1, 20) <= 0)
-                continue;
-            char buffer[256];
-            const ssize_t n = ::read(_master, buffer, sizeof buffer);
-            if (n <= 0)
-                continue;
-            pending.append(buffer, n);
-            while (pending.size() >= size) {
-                const QByteArray request = pending.left(size);
-                pending.remove(0, size);
-                {
-                    std::lock_guard lock(_mutex);
-                    _requests.append(request);
-                }
-                const QByteArray reply = _handler(request);
-                if (!reply.isEmpty() && ::write(_master, reply.constData(), size_t(reply.size())) < 0)
-                    return;
-            }
-        }
-    }
-
-    Handler _handler;
-    int _master = -1;
-    int _slave = -1;
-    std::atomic<bool> _stop = false;
-    std::mutex _mutex;
-    QList<QByteArray> _requests;
-    std::thread _thread;
-};
 
 static QJsonObject controlOf(const QJsonObject &entry, const char *key)
 {
@@ -323,6 +244,64 @@ static void testWideDpi()
     check(memory.mid(0x0C, 32) == classic, "classic dpi table untouched");
 }
 
+static void testLogitech()
+{
+    QHash<int, uint8_t> diverted;
+    int dpi = 1000;
+    Emulator mouse(20, [&](const QByteArray &r) {
+        QByteArray reply = r;
+        const uint8_t feature = uint8_t(r[2]);
+        const int function = uint8_t(r[3]) >> 4;
+        for (int i = 4; i < 20; ++i)
+            reply[i] = 0;
+        if (feature == 0 && function == 0) {
+            const int wanted = (uint8_t(r[4]) << 8) | uint8_t(r[5]);
+            const QHash<int, int> index{{hidpp::DeviceName, 1}, {hidpp::AdjustableDpi, 2}, {hidpp::ReprogControls, 3}};
+            reply[4] = char(index.value(wanted, 0));
+        } else if (feature == 1 && function == 0) {
+            reply[4] = 4;
+        } else if (feature == 1 && function == 1) {
+            reply.replace(4, 4, "Test");
+        } else if (feature == 1) {
+            reply[4] = 3;
+        } else if (feature == 2 && function == 1) {
+            reply.replace(5, 6, QByteArray::fromHex("00c8e0320fa0"));
+        } else if (feature == 2 && function == 2) {
+            reply[5] = char(dpi >> 8);
+            reply[6] = char(dpi & 0xFF);
+        } else if (feature == 2 && function == 3) {
+            dpi = (uint8_t(r[5]) << 8) | uint8_t(r[6]);
+        } else if (feature == 3 && function == 0) {
+            reply[4] = 1;
+        } else if (feature == 3 && function == 1) {
+            reply.replace(4, 5, QByteArray::fromHex("0053000020"));
+        } else if (feature == 3 && function == 3) {
+            diverted[(uint8_t(r[4]) << 8) | uint8_t(r[5])] = uint8_t(r[6]);
+        }
+        return reply;
+    });
+    HidrawInfo info;
+    info.node = mouse.path;
+    info.phys = QStringLiteral("emulated-logitech/input1");
+    info.bus = 3;
+    info.vendor = 0x046D;
+    info.product = 0x1234;
+    info.descriptor = QByteArray::fromHex("0600ff8511");
+    QJsonObject entry;
+    {
+        LogitechDevice device(info);
+        QObject::connect(&device, &Device::entriesChanged, [&](const QJsonArray &e) { entry = e.first().toObject(); });
+        device.start();
+        const QString id = entry.value(QStringLiteral("id")).toString();
+        check(entry.value(QStringLiteral("name")).toString() == QLatin1String("Test"), "logitech name");
+        device.submit(id, {{QStringLiteral("dpi"), 99999}});
+        check(dpi == 4000, "logitech dpi stays inside the list");
+        device.submit(id, {{QStringLiteral("button.0053"), QStringLiteral("overview")}});
+        check((diverted.value(0x53) & 0x01) == 1, "logitech button diverted");
+    }
+    check((diverted.value(0x53, 1) & 0x01) == 0, "logitech button released when the daemon stops");
+}
+
 int main(int argc, char **argv)
 {
     QTemporaryDir config;
@@ -334,6 +313,7 @@ int main(int argc, char **argv)
     testVia();
     testWideDpi();
     testOldVia();
+    testLogitech();
     if (failures == 0)
         std::printf("emulated: all tests passed\n");
     return failures ? 1 : 0;

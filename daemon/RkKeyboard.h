@@ -4,6 +4,7 @@
 
 #include "AudioCapture.h"
 #include "Device.h"
+#include "MusicSettings.h"
 #include "RkProtocol.h"
 #include "Spectrum.h"
 
@@ -35,10 +36,7 @@ private:
     bool _known = false;
     QString _error;
     bool _music = false;
-    int _musicStyle = 0;
-    bool _musicInvert = false;
-    int _musicDepth = 100;
-    bool _musicTempo = true;
+    MusicSettings _musicSettings;
     AudioCapture _audio{this};
     QTimer _frameTimer{this};
     spectrum::Analyzer _analyzer;

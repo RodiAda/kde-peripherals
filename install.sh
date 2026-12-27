@@ -7,9 +7,13 @@ cmake --build build-user
 cmake --install build-user
 
 echo "Installing the udev rule (needs root) so the daemon can talk to the devices:"
-sudo install -Dm755 build-user/kde-peripherals-bind-driver /usr/local/libexec/kde-peripherals-bind-driver
-sed 's|'"$HOME"'/.local/libexec/kde-peripherals-bind-driver|/usr/local/libexec/kde-peripherals-bind-driver|' build-user/70-kde-peripherals.rules \
-    | sudo tee /etc/udev/rules.d/70-kde-peripherals.rules >/dev/null
+rules=$(sed "s|$HOME/.local/libexec/|/usr/local/libexec/|g" build-user/70-kde-peripherals.rules)
+if grep -qF "$HOME" <<< "$rules"; then
+    echo "The udev rules still point into your home directory, not installing them" >&2
+    exit 1
+fi
+sudo install -Dm755 -t /usr/local/libexec build-user/kde-peripherals-bind-driver udev/kde-peripherals-has-interface
+sudo tee /etc/udev/rules.d/70-kde-peripherals.rules >/dev/null <<< "$rules"
 sudo udevadm control --reload
 sudo udevadm trigger --subsystem-match=hidraw
 

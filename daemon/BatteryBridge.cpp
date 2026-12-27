@@ -8,6 +8,19 @@
 
 #include "Log.h"
 
+BatteryBridge::BatteryBridge()
+{
+    _resend.setSingleShot(true);
+    _resend.setInterval(2000);
+    connect(&_resend, &QTimer::timeout, this, [this] { update(_devices); });
+    connect(&_helper, &QDBusServiceWatcher::serviceUnregistered, this, [this] {
+        if (_sent.isEmpty())
+            return;
+        _sent.clear();
+        _resend.start();
+    });
+}
+
 void BatteryBridge::call(const QString &method, const QVariantList &args)
 {
     auto msg = QDBusMessage::createMethodCall(QStringLiteral("io.github.rodiada.PeripheralsBattery"),
@@ -24,6 +37,7 @@ void BatteryBridge::call(const QString &method, const QVariantList &args)
 
 void BatteryBridge::update(const QJsonArray &devices)
 {
+    _devices = devices;
     QHash<QString, State> wanted;
     for (const QJsonValue &v : devices) {
         const QJsonObject e = v.toObject();

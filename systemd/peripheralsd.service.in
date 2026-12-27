@@ -9,6 +9,7 @@ BusName=io.github.rodiada.Peripherals
 ExecStart=@CMAKE_INSTALL_FULL_BINDIR@/peripheralsd
 Restart=on-failure
 RestartSec=5
+NoNewPrivileges=yes
 
 [Install]
 WantedBy=graphical-session.target

@@ -1,0 +1,8 @@
+#!/bin/sh
+case "$1" in
+    vendor) pattern=' 06 [0-9a-f][0-9a-f] ff' ;;
+    via) pattern=' 06 60 ff' ;;
+    rk) pattern=' 85 0a' ;;
+    *) exit 1 ;;
+esac
+od -An -v -tx1 "/sys$2/device/report_descriptor" 2>/dev/null | tr -d '\n' | grep -q "$pattern"

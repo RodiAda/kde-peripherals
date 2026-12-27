@@ -28,8 +28,6 @@ constexpr int EffectSwitchMs = 40;
 constexpr int TypeSolid = 0;
 constexpr float IdleGlow = 0.08f;
 const QString FirmwareHelpUrl = QStringLiteral("https://github.com/RodiAda/kde-peripherals#keychron-per-key-brightness");
-constexpr int StyleByEffect = 3;
-constexpr int StylePulse = 2;
 
 int toPercent(int value)
 {
@@ -259,8 +257,8 @@ void KeychronKeyboard::render()
         effects.append(option(EffectPerKey, QString::fromLatin1(effectName(EffectPerKey))));
         effects.append(option(EffectMixed, QString::fromLatin1(effectName(EffectMixed))));
         if (_rippleStyle.shaded || _lighting.effect == EffectRipple || _lighting.effect == EffectKeyRipple)
-            for (int e : {EffectRipple, EffectKeyRipple})
-                effects.append(option(e, QString::fromLatin1(effectName(e))));
+            for (int effect : {EffectRipple, EffectKeyRipple})
+                effects.append(option(effect, QString::fromLatin1(effectName(effect))));
     }
     if (_lighting.effect >= effects.size())
         effects.append(option(_lighting.effect, QStringLiteral("Custom")));
@@ -459,10 +457,7 @@ void KeychronKeyboard::loadAnimation()
     _rippleStyle.shaded = s.value(QStringLiteral("perKeyBrightness"), false).toBool();
     _rippleStyle.dark = s.value(QStringLiteral("rippleDark"), false).toBool();
     _rippleStyle.speed = std::clamp(s.value(QStringLiteral("rippleSpeed"), 50).toInt(), 0, 100);
-    _musicStyle = std::clamp(s.value(QStringLiteral("musicStyle"), 0).toInt(), 0, StyleByEffect);
-    _musicDepth = std::clamp(s.value(QStringLiteral("musicDepth"), 100).toInt(), 10, 100);
-    _musicTempo = s.value(QStringLiteral("musicTempo"), true).toBool();
-    _musicInvert = s.value(QStringLiteral("musicInvert"), false).toBool();
+    _musicSettings.load(s);
 }
 
 void KeychronKeyboard::saveAnimation()
@@ -478,10 +473,7 @@ void KeychronKeyboard::saveAnimation()
     s.setValue(QStringLiteral("perKeyBrightness"), _rippleStyle.shaded);
     s.setValue(QStringLiteral("rippleDark"), _rippleStyle.dark);
     s.setValue(QStringLiteral("rippleSpeed"), _rippleStyle.speed);
-    s.setValue(QStringLiteral("musicStyle"), _musicStyle);
-    s.setValue(QStringLiteral("musicDepth"), _musicDepth);
-    s.setValue(QStringLiteral("musicTempo"), _musicTempo);
-    s.setValue(QStringLiteral("musicInvert"), _musicInvert);
+    _musicSettings.save(s);
 }
 
 void KeychronKeyboard::storeBackup()
@@ -728,31 +720,32 @@ void KeychronKeyboard::drawMusic()
     const float seconds = std::min(0.1f, float(_sinceFrame.restart()) / 1000.0f);
     const auto levels = _analyzer.process(_audio.bands(spectrum::Columns));
     MusicFrame frame;
-    if (_musicStyle == StyleByEffect || _musicStyle == StylePulse) {
+    if (_musicSettings.style >= MusicSettings::StylePulse) {
         spectrum::Palette palette;
-        palette.rainbow = _musicStyle == StylePulse || !effectHasColor(_lighting.effect);
+        palette.rainbow = _musicSettings.style == MusicSettings::StylePulse || !effectHasColor(_lighting.effect);
         const QColor c = QColor::fromHsvF(float(_lighting.hue) / 256.0f, float(_lighting.saturation) / 255.0f, 1.0f);
         palette.red = c.redF();
         palette.green = c.greenF();
         palette.blue = c.blueF();
-        const spectrum::Scene scene = _musicStyle == StylePulse ? spectrum::Scene::Pulse : sceneForEffect(_lighting.effect);
-        const spectrum::Reaction reaction{float(_musicDepth) / 100.0f, _musicTempo, _musicInvert};
+        const spectrum::Scene scene = _musicSettings.style == MusicSettings::StylePulse ? spectrum::Scene::Pulse : sceneForEffect(_lighting.effect);
+        const spectrum::Reaction reaction{float(_musicSettings.depth) / 100.0f, _musicSettings.tempo, _musicSettings.invert};
         const QByteArray rgb = _scenes.render(levels, scene, palette, 1.0f, seconds, reaction);
-        frame = _rippleStyle.shaded ? shadedFrame(rgb, _positions) : sceneFrame(rgb, _positions, scene, _musicInvert);
+        frame = _rippleStyle.shaded ? shadedFrame(rgb, _positions) : sceneFrame(rgb, _positions, scene, _musicSettings.invert);
     } else {
-        const float depth = float(_musicDepth) / 100.0f;
+        const float depth = float(_musicSettings.depth) / 100.0f;
         QVector<float> scaled = levels;
         for (float &level : scaled)
             level *= depth;
         if (!_rippleStyle.shaded)
             scaled = sharpen(levels, depth);
-        const auto style = _musicStyle == 1 ? spectrum::Style::Rainbow : spectrum::Style::Bars;
-        const QByteArray rgb = spectrum::frame(scaled, style, 1.0f, _tick++, _rippleStyle.shaded ? IdleGlow : 0.0f, _musicInvert);
+        const auto style = _musicSettings.style == MusicSettings::StyleRainbow ? spectrum::Style::Rainbow : spectrum::Style::Bars;
+        const QByteArray rgb = spectrum::frame(scaled, style, 1.0f, _tick++, _rippleStyle.shaded ? IdleGlow : 0.0f, _musicSettings.invert);
         frame = _rippleStyle.shaded ? shadedFrame(rgb, _positions) : barsFrame(rgb, _positions);
     }
-    if (sendColors(frame.colors) && (!usesZones() || sendZones(frame.lit)))
+    if (sendColors(frame.colors) && (!usesZones() || sendZones(frame.lit))) {
+        _missedScans = 0;
         sendLevel(frame.level);
-    else if (++_missedScans >= MaxMissedScans) {
+    } else if (++_missedScans >= MaxMissedScans) {
         suspendAnimation();
         _loaded = false;
     }
@@ -836,14 +829,7 @@ QString KeychronKeyboard::applyAnimation(QJsonObject &change)
         _rippleStyle.dark = v->toBool();
     if (const auto v = take("rippleSpeed"))
         _rippleStyle.speed = std::clamp(v->toInt(), 0, 100);
-    if (const auto v = take("musicStyle"))
-        _musicStyle = std::clamp(v->toInt(), 0, StyleByEffect);
-    if (const auto v = take("musicDepth"))
-        _musicDepth = std::clamp(v->toInt(), 10, 100);
-    if (const auto v = take("musicTempo"))
-        _musicTempo = v->toBool();
-    if (const auto v = take("musicInvert"))
-        _musicInvert = v->toBool();
+    touched = _musicSettings.take(change) || touched;
     Animation next = _wanted;
     if (const auto v = take("ripple"))
         next = v->toBool() ? Animation::Ripple : _wanted == Animation::Ripple ? Animation::None : _wanted;
@@ -875,8 +861,9 @@ QString KeychronKeyboard::applyAnimation(QJsonObject &change)
 void KeychronKeyboard::renderAnimation(QJsonArray &controls) const
 {
     const QString lightingTab = QStringLiteral("lighting");
-    const QString musicTab = QStringLiteral("music");
-    controls.append(toggle(QStringLiteral("ripple"), lightingTab, QStringLiteral("Ripple on key press"), _running == Animation::Ripple));
+    const bool firmwareRipple = _lighting.effect == EffectRipple || _lighting.effect == EffectKeyRipple;
+    if (_running == Animation::Ripple || !firmwareRipple)
+        controls.append(toggle(QStringLiteral("ripple"), lightingTab, QStringLiteral("Ripple on key press"), _running == Animation::Ripple));
     if (_running == Animation::Ripple) {
         controls.append(toggle(QStringLiteral("rippleDark"), lightingTab, QStringLiteral("Dark background"), _rippleStyle.dark));
         if (!_rippleStyle.dark)
@@ -897,16 +884,7 @@ void KeychronKeyboard::renderAnimation(QJsonArray &controls) const
     if (_running == Animation::Ripple)
         brightnessControls(lightingTab);
     const bool music = _running == Animation::Music;
-    controls.append(toggle(QStringLiteral("music"), musicTab, QStringLiteral("Music visualization"), music));
-    if (!music)
-        return;
-    controls.append(choice(QStringLiteral("musicStyle"), musicTab, QStringLiteral("Style"), _musicStyle,
-                           {option(StyleByEffect, QStringLiteral("By effect")), option(0, QStringLiteral("Spectrum")),
-                            option(1, QStringLiteral("Rainbow")), option(StylePulse, QStringLiteral("Pulse"))}));
-    controls.append(slider(QStringLiteral("musicDepth"), musicTab, QStringLiteral("Reaction strength"), _musicDepth, 10, 100, 10,
-                           QStringLiteral("%")));
-    if (_musicStyle >= StylePulse)
-        controls.append(toggle(QStringLiteral("musicTempo"), musicTab, QStringLiteral("Tempo follows the music"), _musicTempo));
-    controls.append(toggle(QStringLiteral("musicInvert"), musicTab, QStringLiteral("Dim to the music"), _musicInvert));
-    brightnessControls(musicTab);
+    _musicSettings.appendControls(controls, music);
+    if (music)
+        brightnessControls(QStringLiteral("music"));
 }

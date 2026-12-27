@@ -142,6 +142,7 @@ void Hidraw::close()
     if (_fd >= 0)
         ::close(_fd);
     _fd = -1;
+    _gone = false;
 }
 
 void Hidraw::fail(const char *what)
@@ -166,6 +167,7 @@ std::optional<QByteArray> Hidraw::read(int timeoutMs)
     if (r <= 0)
         return std::nullopt;
     if (p.revents & (POLLERR | POLLHUP | POLLNVAL)) {
+        _gone = true;
         _error = QStringLiteral("device gone");
         return std::nullopt;
     }

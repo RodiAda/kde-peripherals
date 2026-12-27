@@ -7,6 +7,7 @@
 #include "Device.h"
 #include "KeychronLights.h"
 #include "KeychronProtocol.h"
+#include "MusicSettings.h"
 
 class KeychronKeyboard : public Device
 {
@@ -99,8 +100,5 @@ private:
     int _tick = 0;
     int _missedScans = 0;
     bool _recheckLighting = false;
-    int _musicStyle = 0;
-    int _musicDepth = 100;
-    bool _musicTempo = true;
-    bool _musicInvert = false;
+    MusicSettings _musicSettings;
 };

@@ -4,11 +4,15 @@
 #include <QDBusMessage>
 #include <QJsonDocument>
 
+#include <algorithm>
+
 #include "Device.h"
 #include "GamepadSource.h"
 #include "Log.h"
 #include "Registry.h"
 #include "ServiceSource.h"
+
+static constexpr int RetryDelayMs = 5000;
 
 PeripheralsService::PeripheralsService(QObject *parent)
     : QObject(parent)
@@ -40,8 +44,13 @@ void PeripheralsService::attach(const QString &key, Device *device)
         it->entries = entries;
         publishState();
     });
-    connect(device, &Device::gone, this, [this, key] {
-        QTimer::singleShot(0, this, [this, key] {
+    connect(device, &Device::gone, this, [this, key, device] {
+        QTimer::singleShot(0, this, [this, key, device] {
+            const auto it = _slots.constFind(key);
+            if (it == _slots.cend() || it->device != device)
+                return;
+            Retry &retry = _retries[key];
+            retry.after = QDeadlineTimer(RetryDelayMs << std::min(retry.failures++, 5));
             remove(key);
             publishState();
         });
@@ -66,15 +75,18 @@ void PeripheralsService::scan()
         for (const Driver &driver : drivers()) {
             if (!driver.matches(info))
                 continue;
-            const QString key = QString::fromLatin1(driver.name) + QLatin1Char('|') + info.node;
+            const QString key = QString::fromLatin1(driver.name) + QLatin1Char('|') + info.node + QLatin1Char('|') + info.sysPath;
             seen.insert(key);
             if (_slots.contains(key))
+                break;
+            if (const auto retry = _retries.constFind(key); retry != _retries.cend() && !retry->after.hasExpired())
                 break;
             attach(key, driver.create(info));
             qCInfo(lcPd) << "attached" << driver.name << info.node << info.name;
             break;
         }
     }
+    _retries.removeIf([&seen](const auto &retry) { return !seen.contains(retry.key()); });
     const QStringList keys = _slots.keys();
     bool changed = false;
     for (const QString &key : keys) {

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(kde-peripherals VERSION 0.7.1 LANGUAGES CXX)
+project(kde-peripherals VERSION 0.8.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -29,6 +29,7 @@ add_library(peripherals-core STATIC
     daemon/RkKeyboard.cpp
     daemon/Spectrum.cpp
     daemon/GamepadSource.cpp
+    daemon/MusicSettings.cpp
     daemon/ServiceSource.cpp
     daemon/FeatureDevices.cpp
     daemon/SteelSeriesMouse.cpp
@@ -71,8 +72,8 @@ configure_file(systemd/io.github.rodiada.PeripheralsBattery.service.in io.github
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/peripherals-batteryd.service DESTINATION ${_system_unit_dir})
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/io.github.rodiada.PeripheralsBattery.service DESTINATION ${CMAKE_INSTALL_DATADIR}/dbus-1/system-services)
 install(FILES systemd/io.github.rodiada.PeripheralsBattery.conf DESTINATION ${CMAKE_INSTALL_DATADIR}/dbus-1/system.d)
-set(PERIPHERALS_VIA_HELPER ${CMAKE_INSTALL_FULL_LIBEXECDIR}/kde-peripherals-is-via)
-install(PROGRAMS udev/kde-peripherals-is-via DESTINATION ${CMAKE_INSTALL_LIBEXECDIR})
+set(PERIPHERALS_ACCESS_HELPER ${CMAKE_INSTALL_FULL_LIBEXECDIR}/kde-peripherals-has-interface)
+install(PROGRAMS udev/kde-peripherals-has-interface DESTINATION ${CMAKE_INSTALL_LIBEXECDIR})
 set(PERIPHERALS_HELPER ${CMAKE_INSTALL_FULL_LIBEXECDIR}/kde-peripherals-bind-driver)
 configure_file(udev/kde-peripherals-bind-driver.in kde-peripherals-bind-driver @ONLY)
 configure_file(udev/70-kde-peripherals.rules.in 70-kde-peripherals.rules @ONLY)

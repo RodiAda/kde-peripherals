@@ -40,6 +40,7 @@ public:
     void close();
     bool isOpen() const { return _fd >= 0; }
     int fd() const { return _fd; }
+    bool isGone() const { return _gone; }
     QString errorString() const { return _error; }
 
     bool write(const QByteArray &report);
@@ -51,5 +52,6 @@ private:
     void fail(const char *what);
 
     int _fd = -1;
+    bool _gone = false;
     QString _error;
 };

@@ -18,6 +18,7 @@ class LogitechDevice : public Device
 
 public:
     using Device::Device;
+    ~LogitechDevice() override;
 
     static bool matches(const HidrawInfo &info);
 
@@ -74,6 +75,7 @@ private:
     void handleNotification(const QByteArray &report);
     void loadButtons(Slot &slot);
     void applyDiverts(Slot &slot);
+    void releaseButtons();
     void handleButtons(Slot &slot, const QByteArray &report);
     void handleRawXY(Slot &slot, const QByteArray &report);
     void finishGesture(Slot &slot);
@@ -92,5 +94,4 @@ private:
     uint8_t _directIndex = hidpp::DirectIndex;
     QMap<uint8_t, Slot> _slots;
     QList<uint8_t> _reprobe;
-    int _failures = 0;
 };

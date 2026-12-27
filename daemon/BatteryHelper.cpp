@@ -14,7 +14,7 @@
 
 namespace {
 
-constexpr int MaxPerOwner = 8;
+constexpr int MaxPerUser = 8;
 constexpr int IdleExitMs = 60000;
 constexpr int DeviceReadyMs = 1000;
 constexpr uint8_t BatteryReport = 2;
@@ -140,6 +140,8 @@ void BatteryHelper::service(Battery &battery)
 void BatteryHelper::Set(const QString &id, const QString &name, const QString &kind, int percent, bool charging)
 {
     const QString owner = calledFromDBus() ? message().service() : QString();
+    if (!calledFromDBus())
+        return;
     const QString cleanId = sanitize(id, 48);
     const QString cleanName = sanitize(name, 64);
     if (cleanId.isEmpty() || cleanName.isEmpty()) {
@@ -154,22 +156,27 @@ void BatteryHelper::Set(const QString &id, const QString &name, const QString &k
         it = _batteries.end();
     }
     if (it == _batteries.end()) {
+        const QDBusReply<uint> uid = connection().interface()->serviceUid(owner);
+        if (!uid.isValid()) {
+            sendErrorReply(QDBusError::AccessDenied, QStringLiteral("Unknown caller"));
+            return;
+        }
         int count = 0;
         for (const auto &b : std::as_const(_batteries))
-            count += b->owner == owner ? 1 : 0;
-        if (count >= MaxPerOwner) {
+            count += b->uid == uid.value() ? 1 : 0;
+        if (count >= MaxPerUser) {
             sendErrorReply(QDBusError::LimitsExceeded, QStringLiteral("Too many batteries"));
             return;
         }
         auto battery = std::make_shared<Battery>();
         battery->owner = owner;
+        battery->uid = uid.value();
         battery->name = cleanName;
         battery->keyboard = keyboard;
         battery->percent = uint8_t(std::clamp(percent, 0, 100));
         battery->charging = charging;
-        const uid_t uid = calledFromDBus() ? connection().interface()->serviceUid(owner).value() : 0;
         const QByteArray digest = QCryptographicHash::hash(cleanId.toUtf8(), QCryptographicHash::Sha1).toHex().left(10);
-        if (!create(*battery, QStringLiteral("u%1-%2").arg(uid).arg(QString::fromLatin1(digest)))) {
+        if (!create(*battery, QStringLiteral("u%1-%2").arg(uid.value()).arg(QString::fromLatin1(digest)))) {
             sendErrorReply(QDBusError::Failed, QStringLiteral("Cannot create uhid device: %1").arg(QString::fromLocal8Bit(std::strerror(errno))));
             return;
         }

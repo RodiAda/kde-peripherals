@@ -108,7 +108,7 @@ int main()
     mouse.vendor = 0x0B05;
     mouse.product = 0x1877;
     check(bridge::needsRatbag(mouse), "asus through ratbagd");
-    check(bridge::nearest(830, {400, 800, 1600}) == 800 && bridge::nearest(5, {}) == 5, "nearest dpi");
+    check(nearest(830, {400, 800, 1600}) == 800 && nearest(5, {}) == 5, "nearest dpi");
 
     HidrawInfo board;
     board.bus = 3;

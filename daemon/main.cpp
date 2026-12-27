@@ -1,9 +1,13 @@
 #include <QCoreApplication>
 #include <QDBusConnection>
 #include <QDBusError>
-#include <QTimer>
+#include <QSocketNotifier>
 
+#include <cerrno>
 #include <csignal>
+#include <cstring>
+#include <fcntl.h>
+#include <unistd.h>
 
 #include "PeripheralsService.h"
 
@@ -13,15 +17,19 @@ int main(int argc, char *argv[])
     app.setApplicationName(QStringLiteral("peripheralsd"));
     app.setOrganizationName(QStringLiteral("io.github.rodiada"));
 
-    static volatile std::sig_atomic_t stopRequested = 0;
-    for (int sig : {SIGTERM, SIGINT})
-        std::signal(sig, [](int) { stopRequested = 1; });
-    QTimer stopPoll;
-    QObject::connect(&stopPoll, &QTimer::timeout, &app, [] {
-        if (stopRequested)
-            QCoreApplication::quit();
-    });
-    stopPoll.start(200);
+    static int stopPipe[2] = {-1, -1};
+    if (::pipe2(stopPipe, O_CLOEXEC | O_NONBLOCK) != 0) {
+        qCritical("Cannot create a pipe: %s", std::strerror(errno));
+        return 1;
+    }
+    for (int sig : {SIGTERM, SIGINT}) {
+        std::signal(sig, [](int) {
+            const char stop = 1;
+            [[maybe_unused]] const ssize_t written = ::write(stopPipe[1], &stop, 1);
+        });
+    }
+    QSocketNotifier stopRequested(stopPipe[0], QSocketNotifier::Read);
+    QObject::connect(&stopRequested, &QSocketNotifier::activated, &app, &QCoreApplication::quit);
 
     auto bus = QDBusConnection::sessionBus();
     PeripheralsService service;

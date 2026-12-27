@@ -2,6 +2,9 @@
 
 #include <QSettings>
 
+#include <algorithm>
+#include <cstdlib>
+
 Device::Device(const HidrawInfo &node, QObject *parent)
     : QObject(parent)
     , _node(node)
@@ -52,6 +55,15 @@ void Device::submit(const QString &id, const QJsonObject &change)
             return;
     }
     apply(id, change);
+}
+
+int nearest(int wanted, const QList<int> &allowed)
+{
+    if (allowed.isEmpty())
+        return wanted;
+    return *std::min_element(allowed.begin(), allowed.end(), [wanted](int a, int b) {
+        return std::abs(a - wanted) < std::abs(b - wanted);
+    });
 }
 
 QJsonObject option(const QJsonValue &value, const QString &label)

@@ -5,17 +5,22 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
     container: archlinux:latest
     steps:
       - name: Install dependencies
-        run: pacman -Syu --noconfirm --needed base-devel cmake ninja git qt6-base dbus gettext
-      - uses: actions/checkout@v4
+        run: pacman -Syu --noconfirm --needed base-devel cmake ninja git qt6-base dbus gettext python
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Build
         run: |
           cmake -B build -G Ninja -DPERIPHERALS_TESTS=ON
           cmake --build build
+      - name: Check the translations
+        run: tools/check-translations.py
       - name: Test
         run: for t in build/*-test; do "$t"; done

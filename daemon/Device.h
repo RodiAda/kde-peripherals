@@ -39,6 +39,7 @@ protected:
     QJsonArray _last;
 };
 
+int nearest(int wanted, const QList<int> &allowed);
 QJsonObject option(const QJsonValue &value, const QString &label = {});
 QJsonObject choice(const QString &key, const QString &section, const QString &label, const QJsonValue &value,
                    const QJsonArray &options, const QString &unit = {});

@@ -12,6 +12,7 @@ namespace {
 
 constexpr int PollIntervalMs = 2000;
 constexpr qint64 BatteryIntervalMs = 60000;
+constexpr int SilentIntervalMs = 60000;
 constexpr int ReplyTimeoutMs = 400;
 constexpr uint16_t AddrBlock0 = 0x0000;
 constexpr uint16_t AddrLod = 0x000A;
@@ -100,6 +101,10 @@ void CompxMouse::start()
     connect(_notifier.get(), &QSocketNotifier::activated, this, [this] {
         while (auto r = _dev.read(0))
             handlePush(*r);
+        if (_dev.isGone()) {
+            _notifier->setEnabled(false);
+            return;
+        }
         if (_pushPending)
             QTimer::singleShot(30, this, &CompxMouse::poll);
     });
@@ -149,7 +154,7 @@ std::optional<QByteArray> CompxMouse::transact(uint8_t command, uint16_t address
             break;
         }
     }
-    if (_notifier)
+    if (_notifier && !_dev.isGone())
         _notifier->setEnabled(true);
     return result;
 }
@@ -319,13 +324,19 @@ void CompxMouse::poll()
     const auto online = transact(MouseOnline);
     if (!online) {
         if (++_failures >= 5) {
+            if (foreign() && !_seen) {
+                _failures = 0;
+                _timer.setInterval(SilentIntervalMs);
+                return;
+            }
             _timer.stop();
-            if (!foreign() || _seen)
-                Q_EMIT gone();
+            Q_EMIT gone();
         }
         return;
     }
     _failures = 0;
+    if (!_seen)
+        _timer.setInterval(PollIntervalMs);
     _seen = true;
     const bool now = uint8_t(online->at(5)) == 1;
     if (now && (!_online || !_loaded)) {
@@ -662,17 +673,17 @@ QString CompxMouse::applyChange(const QJsonObject &change)
     }
 
     QByteArray led = _ledEffect;
-    auto setLed = [&](const char *key, int offset) {
+    auto setLed = [&](const char *key, int offset, int min, int max) {
         const QString k = QString::fromLatin1(key);
         if (!change.contains(k))
             return;
         const QJsonValue jv = change.value(k);
-        setPair(led, offset, uint8_t(jv.isBool() ? int(jv.toBool()) : jv.toInt()));
+        setPair(led, offset, uint8_t(std::clamp(jv.isBool() ? int(jv.toBool()) : jv.toInt(), min, max)));
     };
-    setLed("ledMode", 0);
-    setLed("ledBrightness", 2);
-    setLed("ledSpeed", 4);
-    setLed("ledEnabled", 6);
+    setLed("ledMode", 0, 1, 2);
+    setLed("ledBrightness", 2, 0, 255);
+    setLed("ledSpeed", 4, 1, 5);
+    setLed("ledEnabled", 6, 0, 1);
     if (led != _ledEffect && !writeEeprom(AddrLedEffect, led))
         return failed();
     return {};

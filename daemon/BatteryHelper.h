@@ -34,6 +34,7 @@ private:
     struct Battery {
         int fd = -1;
         QString owner;
+        uint uid = 0;
         QString name;
         bool keyboard = false;
         uint8_t percent = 0;

@@ -16,7 +16,6 @@ std::optional<QJsonObject> parseHttp(const QByteArray &response);
 QJsonArray corsairEntries(const QJsonObject &devices, const QJsonObject &charge);
 QString kindOf(const HidrawInfo &info);
 QJsonObject setupEntry(const HidrawInfo &info, const QString &vendor, const QString &service, const QString &url);
-int nearest(int wanted, const QList<int> &allowed);
 
 }
 

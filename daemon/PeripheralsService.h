@@ -7,6 +7,7 @@
 #include <QObject>
 #include <QThread>
 #include <QTimer>
+#include <QDeadlineTimer>
 
 #include "BatteryBridge.h"
 
@@ -46,6 +47,11 @@ private:
     QHash<QString, Slot> _slots;
     QFileSystemWatcher _watcher;
     QTimer _rescan;
+    struct Retry {
+        int failures = 0;
+        QDeadlineTimer after;
+    };
+    QHash<QString, Retry> _retries;
     QTimer _debounce;
     QString _devices = QStringLiteral("[]");
     BatteryBridge _batteries;

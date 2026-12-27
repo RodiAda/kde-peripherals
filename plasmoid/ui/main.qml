@@ -29,6 +29,7 @@ PlasmoidItem {
         ? sections.filter(s => current.controls.some(c => (c.section || "other") === s)) : []
     property string currentSection: ""
     readonly property string shownSection: currentSections.indexOf(currentSection) >= 0 ? currentSection : (currentSections[0] || "")
+    readonly property string shownKey: current && shownSection.length > 0 ? JSON.stringify([current.id, shownSection]) : ""
     readonly property var lowBattery: devices.filter(d => d.battery !== undefined && d.battery <= 15 && !d.charging)
 
     function parseJson(text, fallback) {
@@ -409,6 +410,12 @@ PlasmoidItem {
         }).join("\n")
     }
 
+    PlasmaComponents3.Button {
+        id: rowHeight
+        visible: false
+        text: "0"
+    }
+
     component HeldSwitch: RowLayout {
         id: held
         property string text
@@ -440,9 +447,15 @@ PlasmoidItem {
     component ChoiceRow: RowLayout {
         id: choiceRow
         property var control
-        property string pending: ""
+        property var device
         property bool hasPending: false
-        signal chosen(var value)
+        function commit() {
+            root.applyKey(device, control.key, pendingValue)
+        }
+        Component.onDestruction: {
+            if (choiceCommit.running)
+                commit()
+        }
         Layout.fillWidth: true
         readonly property var shown: hasPending ? pendingValue : control.value
         property var pendingValue
@@ -453,7 +466,8 @@ PlasmoidItem {
         }
         PlasmaComponents3.ComboBox {
             id: choiceBox
-            Layout.preferredWidth: Kirigami.Units.gridUnit * 9
+            implicitWidth: Kirigami.Units.gridUnit * 9
+            implicitHeight: rowHeight.implicitHeight
             readonly property string labels: JSON.stringify(choiceRow.control.options.map(o => root.optionText(choiceRow.control, o)))
             function sync() {
                 currentIndex = choiceRow.control.options.findIndex(o => o.value === choiceRow.shown)
@@ -514,7 +528,7 @@ PlasmoidItem {
         Timer {
             id: choiceCommit
             interval: 150
-            onTriggered: choiceRow.chosen(choiceRow.pendingValue)
+            onTriggered: choiceRow.commit()
         }
         Timer {
             id: choiceHold
@@ -526,7 +540,14 @@ PlasmoidItem {
     component SliderRow: ColumnLayout {
         id: sliderRow
         property var control
-        signal moved(int value)
+        property var device
+        function commit() {
+            root.applyKey(device, control.key, Math.round(slider.value / slider.step) * slider.step)
+        }
+        Component.onDestruction: {
+            if (sliderCommit.running)
+                commit()
+        }
         onControlChanged: slider.sync()
         Layout.fillWidth: true
         spacing: 0
@@ -559,7 +580,7 @@ PlasmoidItem {
                 interval: 400
                 onTriggered: {
                     sliderHold.restart()
-                    sliderRow.moved(Math.round(slider.value / slider.step) * slider.step)
+                    sliderRow.commit()
                 }
             }
             Timer {
@@ -613,6 +634,10 @@ PlasmoidItem {
         }
         function commit() {
             root.applyKey(device, "dpi", { stages: stages, active: Math.min(active, stages.length - 1) })
+        }
+        Component.onDestruction: {
+            if (dpiCommit.running)
+                commit()
         }
         PlasmaComponents3.Label {
             text: i18n("DPI stages")
@@ -904,13 +929,15 @@ PlasmoidItem {
                 }
 
                 Repeater {
-                    model: root.shownSection.length > 0 ? [root.shownSection] : []
+                    model: root.shownKey.length > 0 ? [root.shownKey] : []
                     delegate: ColumnLayout {
                         id: sectionBlock
                         required property string modelData
                         Layout.fillWidth: true
                         spacing: Kirigami.Units.smallSpacing
-                        readonly property var controls: content.controls.filter(c => (c.section || "other") === modelData)
+                        readonly property var target: JSON.parse(modelData)
+                        readonly property var shownDevice: ({ id: target[0] })
+                        readonly property var controls: (content.device && content.device.id === target[0] ? content.controls : []).filter(c => (c.section || "other") === target[1])
                         function syncRows() {
                             for (let i = rows.count - 1; i >= 0; --i) {
                                 const row = rows.get(i)
@@ -972,14 +999,14 @@ PlasmoidItem {
                                     id: dpiComponent
                                     DpiEditor {
                                         control: loader.modelData
-                                        device: content.device
+                                        device: sectionBlock.shownDevice
                                     }
                                 }
                                 Component {
                                     id: choiceComponent
                                     ChoiceRow {
                                         control: loader.modelData
-                                        onChosen: value => root.applyKey(content.device, loader.modelData.key, value)
+                                        device: sectionBlock.shownDevice
                                     }
                                 }
                                 Component {
@@ -987,21 +1014,21 @@ PlasmoidItem {
                                     HeldSwitch {
                                         text: root.tr(loader.modelData.label)
                                         checked: loader.modelData.value === true
-                                        onToggled: on => root.applyKey(content.device, loader.modelData.key, on)
+                                        onToggled: on => root.applyKey(sectionBlock.shownDevice, loader.modelData.key, on)
                                     }
                                 }
                                 Component {
                                     id: sliderComponent
                                     SliderRow {
                                         control: loader.modelData
-                                        onMoved: value => root.applyKey(content.device, loader.modelData.key, value)
+                                        device: sectionBlock.shownDevice
                                     }
                                 }
                                 Component {
                                     id: colorComponent
                                     ColorRow {
                                         control: loader.modelData
-                                        onPicked: value => root.applyKey(content.device, loader.modelData.key, value)
+                                        onPicked: value => root.applyKey(sectionBlock.shownDevice, loader.modelData.key, value)
                                     }
                                 }
                                 Component {
@@ -1025,7 +1052,7 @@ PlasmoidItem {
                                     id: actionComponent
                                     PlasmaComponents3.Button {
                                         text: root.tr(loader.modelData.label)
-                                        onClicked: root.applyKey(content.device, loader.modelData.key, true)
+                                        onClicked: root.applyKey(sectionBlock.shownDevice, loader.modelData.key, true)
                                     }
                                 }
                             }

@@ -6,6 +6,7 @@
 #include <QDBusMetaType>
 #include <QDBusObjectPath>
 #include <QDBusVariant>
+#include <QDeadlineTimer>
 #include <QJsonDocument>
 #include <QTcpSocket>
 
@@ -18,6 +19,7 @@ namespace {
 
 constexpr int RefreshIntervalMs = 10000;
 constexpr int CallTimeoutMs = 3000;
+constexpr qsizetype MaxResponse = 8 * 1024 * 1024;
 
 const QString RazerService = QStringLiteral("org.razer");
 const QString RatbagService = QStringLiteral("org.freedesktop.ratbag1");
@@ -196,7 +198,7 @@ QJsonArray corsairEntries(const QJsonObject &devices, const QJsonObject &charge)
         if (mouse) {
             for (auto s = stages.cbegin(); s != stages.cend(); ++s) {
                 QJsonObject c = slider(QStringLiteral("dpi.%1").arg(s.key()), QStringLiteral("performance"),
-                                       QStringLiteral("DPI"), s.value(), std::max(100, d.value(QStringLiteral("MinDPI")).toInt()),
+                                       QStringLiteral("DPI %1").arg(s.key()), s.value(), std::max(100, d.value(QStringLiteral("MinDPI")).toInt()),
                                        d.value(QStringLiteral("MaxDPI")).toInt(), 50);
                 controls.append(c);
             }
@@ -230,15 +232,6 @@ QJsonObject setupEntry(const HidrawInfo &info, const QString &vendor, const QStr
             {QStringLiteral("transport"), QStringLiteral("usb")},
             {QStringLiteral("setupService"), service},
             {QStringLiteral("setupUrl"), url}};
-}
-
-int nearest(int wanted, const QList<int> &allowed)
-{
-    if (allowed.isEmpty())
-        return wanted;
-    return *std::min_element(allowed.begin(), allowed.end(), [wanted](int a, int b) {
-        return std::abs(a - wanted) < std::abs(b - wanted);
-    });
 }
 
 }
@@ -295,12 +288,17 @@ bool RazerSource::set(const QString &path, const char *interface, const char *me
 
 void RazerSource::refresh()
 {
+    const QJsonArray connected = missing(&bridge::needsRazer, QStringLiteral("Razer"), QStringLiteral("OpenRazer"),
+                                         QStringLiteral("https://openrazer.github.io/#download"));
+    if (connected.isEmpty()) {
+        publish({});
+        return;
+    }
     const auto serials = activatable(QDBusConnection::sessionBus(), RazerService)
         ? get(QStringLiteral("/org/razer"), "razer.devices", "getDevices")
         : std::nullopt;
     if (!serials) {
-        publish(missing(&bridge::needsRazer, QStringLiteral("Razer"), QStringLiteral("OpenRazer"),
-                        QStringLiteral("https://openrazer.github.io/#download")));
+        publish(connected);
         return;
     }
     QJsonArray entries;
@@ -399,7 +397,8 @@ std::optional<QJsonObject> CorsairSource::http(const QByteArray &method, const Q
     socket.write(method + ' ' + path + " HTTP/1.0\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: "
                  + QByteArray::number(data.size()) + "\r\n\r\n" + data);
     QByteArray response;
-    while (socket.waitForReadyRead(CallTimeoutMs))
+    const QDeadlineTimer deadline(CallTimeoutMs);
+    while (response.size() < MaxResponse && socket.waitForReadyRead(int(deadline.remainingTime())))
         response += socket.readAll();
     response += socket.readAll();
     return bridge::parseHttp(response);
@@ -603,7 +602,7 @@ void RatbagSource::apply(const QString &id, const QJsonObject &change)
         active = dpi.value(QStringLiteral("active")).toInt(-1);
         ok = wanted.size() == stages.size();
         for (int i = 0; ok && i < stages.size(); ++i) {
-            const uint v = uint(bridge::nearest(wanted[i].toInt(), stages[i].allowed));
+            const uint v = uint(nearest(wanted[i].toInt(), stages[i].allowed));
             if (int(v) == stages[i].dpi)
                 continue;
             const QVariant value = stages[i].pair ? QVariant::fromValue(DpiPair{v, v}) : QVariant(v);

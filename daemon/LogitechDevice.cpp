@@ -101,6 +101,26 @@ QString kindFromType(int type)
 
 }
 
+LogitechDevice::~LogitechDevice()
+{
+    if (_dev.isOpen() && !_dev.isGone())
+        releaseButtons();
+}
+
+void LogitechDevice::releaseButtons()
+{
+    for (Slot &slot : _slots) {
+        if (!slot.online)
+            continue;
+        const QList<uint16_t> changed = slot.actions.keys();
+        for (uint16_t cid : changed) {
+            const uint8_t flags = cid == GestureButton ? 0x22 : 0x02;
+            if (!call(slot, ReprogControls, 3, bytes({cid >> 8, cid, flags, 0, 0})).ok)
+                break;
+        }
+    }
+}
+
 bool LogitechDevice::matches(const HidrawInfo &info)
 {
     if (info.vendor != 0x046D || !info.hasReportId(LongReport) || info.driver == QLatin1String("logitech-djreceiver"))
@@ -122,7 +142,9 @@ void LogitechDevice::start()
     connect(_notifier.get(), &QSocketNotifier::activated, this, [this] {
         while (auto r = _dev.read(0))
             handleNotification(*r);
-        if (!_reprobe.isEmpty())
+        if (_dev.isGone())
+            _notifier->setEnabled(false);
+        else if (!_reprobe.isEmpty())
             QTimer::singleShot(300, this, &LogitechDevice::tick);
     });
     _timer.setInterval(TickIntervalMs);
@@ -295,7 +317,7 @@ LogitechDevice::Reply LogitechDevice::transact(uint8_t device, uint8_t featureIn
             handleNotification(*r);
         }
     }
-    if (_notifier)
+    if (_notifier && !_dev.isGone())
         _notifier->setEnabled(true);
     return reply;
 }
@@ -360,7 +382,7 @@ void LogitechDevice::load(Slot &slot)
             const Reply chunk = call(slot, DeviceName, 1, QByteArray(1, char(name.size())));
             if (!chunk.ok)
                 break;
-            name += chunk.params.left(std::min<int>(16, length - name.size()));
+            name += chunk.params.left(std::min<qsizetype>(16, length - name.size()));
         }
         slot.name = QString::fromUtf8(name).trimmed();
         const Reply type = call(slot, DeviceName, 2);
@@ -466,7 +488,7 @@ void LogitechDevice::tick()
                 readBattery(*it);
         }
     }
-    if (_dev.errorString() == QLatin1String("device gone")) {
+    if (_dev.isGone()) {
         _timer.stop();
         Q_EMIT gone();
         return;
@@ -608,7 +630,9 @@ QString LogitechDevice::applyChange(Slot &slot, const QJsonObject &change)
 {
     const QString failed = QStringLiteral("Write failed");
     if (change.contains(QStringLiteral("dpi"))) {
-        const int dpi = change.value(QStringLiteral("dpi")).toInt();
+        if (slot.dpiList.isEmpty())
+            return failed;
+        const int dpi = nearest(change.value(QStringLiteral("dpi")).toInt(), slot.dpiList);
         if (!call(slot, AdjustableDpi, 3, bytes({0, dpi >> 8, dpi})).ok)
             return failed;
     }
@@ -644,8 +668,7 @@ QString LogitechDevice::applyChange(Slot &slot, const QJsonObject &change)
     }
     if (change.contains(QStringLiteral("invertScroll")) && slot.hiresFlags >= 0) {
         uint8_t flags = uint8_t(slot.hiresFlags & 0x07);
-        if (change.contains(QStringLiteral("invertScroll")))
-            flags = change.value(QStringLiteral("invertScroll")).toBool() ? (flags | 0x04) : (flags & ~0x04);
+        flags = change.value(QStringLiteral("invertScroll")).toBool() ? (flags | 0x04) : (flags & ~0x04);
         if (!call(slot, HiresWheel, 2, QByteArray(1, char(flags))).ok)
             return failed;
     }
@@ -691,6 +714,8 @@ QString LogitechDevice::applyChange(Slot &slot, const QJsonObject &change)
         const int host = change.value(QStringLiteral("easySwitch")).toInt();
         if (host < 0 || host >= slot.hosts)
             return QStringLiteral("Invalid value");
+        if (host == slot.currentHost)
+            return {};
         call(slot, ChangeHost, 1, QByteArray(1, char(host)));
         slot.online = false;
     }
